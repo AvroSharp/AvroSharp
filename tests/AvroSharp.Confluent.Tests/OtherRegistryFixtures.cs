@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Threading.Tasks;
 using Confluent.SchemaRegistry;
 using DotNet.Testcontainers.Builders;
@@ -35,8 +36,9 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
     private IContainer? _kafka;
     private IContainer? _karapace;
 
-    public CachedSchemaRegistryClient Registry() =>
-        new(new SchemaRegistryConfig { Url = $"http://{_karapace!.Hostname}:{_karapace.GetMappedPublicPort(8081)}" });
+    public CachedSchemaRegistryClient Registry() => new(Config());
+
+    private SchemaRegistryConfig Config() => new() { Url = $"http://{_karapace!.Hostname}:{_karapace.GetMappedPublicPort(8081)}" };
 
     public async Task InitializeAsync()
     {
@@ -88,7 +90,7 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
     }
 
     // Karapace answers reads before it has elected itself primary, and until then a registration fails with 50003
-    // ("Error while forwarding the request to the master"), so the tests start once one succeeds.
+    // ("Error while forwarding the request to the master") or doesn't answer, so the tests start once one succeeds.
     private async Task UntilPrimaryAsync()
     {
         var deadline = DateTime.UtcNow.AddMinutes(2);
@@ -97,11 +99,13 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
             try
             {
                 // A new client each time, so no failed result is cached.
-                using var registry = Registry();
+                var config = Config();
+                config.RequestTimeoutMs = 5000;
+                using var registry = new CachedSchemaRegistryClient(config);
                 await registry.RegisterSchemaAsync("ready-value", new Schema("\"string\"", SchemaType.Avro)).ConfigureAwait(false);
                 return;
             }
-            catch (SchemaRegistryException) when (DateTime.UtcNow < deadline)
+            catch (Exception e) when (e is SchemaRegistryException or HttpRequestException && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
             }
