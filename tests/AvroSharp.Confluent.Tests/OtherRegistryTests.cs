@@ -19,8 +19,13 @@ namespace AvroSharp.Confluent.Tests;
 [ClassDataSource<KarapaceFixture>(Shared = SharedType.PerClass)]
 public class KarapaceTests(KarapaceFixture karapace)
 {
+    // Karapace doesn't take Apache.Avro's JSON of the schema (which Confluent's serializer registers) and AvroSharp's for
+    // the same schema: they differ only in where nested names' namespaces and fields' defaults are written.
     [Test]
-    public Task Defaults_RegisterUnderTheTopicsSubject_AsConfluentsSerializer() => OtherRegistryChecks.Defaults(karapace.Registry());
+    public Task Defaults_RegisterUnderTheTopicsSubject_AsTwoVersionsOfOneSchema() => OtherRegistryChecks.Defaults(karapace.Registry(), sameId: false);
+
+    [Test]
+    public Task NormalizedSchemas_ShareOneId() => OtherRegistryChecks.Normalized(karapace.Registry());
 
     [Test]
     public Task OlderWriter_ReadsAsTheCurrentType() => OtherRegistryChecks.OlderWriter(karapace.Registry());
@@ -39,7 +44,10 @@ public class KarapaceTests(KarapaceFixture karapace)
 public class ApicurioTests(ApicurioFixture apicurio)
 {
     [Test]
-    public Task Defaults_RegisterUnderTheTopicsSubject_AsConfluentsSerializer() => OtherRegistryChecks.Defaults(apicurio.Registry());
+    public Task Defaults_RegisterUnderTheTopicsSubject_AsConfluentsSerializer() => OtherRegistryChecks.Defaults(apicurio.Registry(), sameId: true);
+
+    [Test]
+    public Task NormalizedSchemas_ShareOneId() => OtherRegistryChecks.Normalized(apicurio.Registry());
 
     [Test]
     public Task OlderWriter_ReadsAsTheCurrentType() => OtherRegistryChecks.OlderWriter(apicurio.Registry());
@@ -51,8 +59,9 @@ public class ApicurioTests(ApicurioFixture apicurio)
 internal static class OtherRegistryChecks
 {
     // With no settings: the registry has no association for the topic, so both serializers fall back to the Topic
-    // strategy, register one version, and write the same bytes, and each deserializer reads the other's.
-    public static async Task Defaults(CachedSchemaRegistryClient registry)
+    // strategy and register under its subject, and each deserializer reads the other's. With sameId, the registry takes
+    // both serializers' JSON as one schema: one version, and the same bytes.
+    public static async Task Defaults(CachedSchemaRegistryClient registry, bool sameId)
     {
         using var _ = registry;
         var topic = Topic();
@@ -60,10 +69,24 @@ internal static class OtherRegistryChecks
         var theirs = await new AvroSerializer<Order>(registry).SerializeAsync(NewOrder(), Value(topic));
         var ours = await new AvroSharpSerializer<Order>(registry).SerializeAsync(NewOrder(), Value(topic));
 
-        await Assert.That(ours).IsEquivalentTo(theirs, CollectionOrdering.Matching);
-        await Assert.That(await registry.GetSubjectVersionsAsync(topic + "-value")).Count().IsEqualTo(1);
+        await Assert.That(ours!.AsSpan(5).SequenceEqual(theirs.AsSpan(5))).IsTrue();
+        await Assert.That(ours!.AsSpan(1, 4).SequenceEqual(theirs.AsSpan(1, 4))).IsEqualTo(sameId);
+        await Assert.That(await registry.GetSubjectVersionsAsync(topic + "-value")).Count().IsEqualTo(sameId ? 1 : 2);
         await ConfluentInteropTests.AssertIsNewOrder(await new AvroSharpDeserializer<Order>(registry).DeserializeAsync(theirs, isNull: false, Value(topic)));
         await ConfluentInteropTests.AssertIsNewOrder(await new AvroDeserializer<Order>(registry).DeserializeAsync(ours!, isNull: false, Value(topic)));
+    }
+
+    // normalize.schemas on both serializers: the registry normalizes each before it compares them.
+    public static async Task Normalized(CachedSchemaRegistryClient registry)
+    {
+        using var _ = registry;
+        var topic = Topic();
+
+        var theirs = await new AvroSerializer<Order>(registry, new AvroSerializerConfig { NormalizeSchemas = true }).SerializeAsync(NewOrder(), Value(topic));
+        var ours = await new AvroSharpSerializer<Order>(registry, new AvroSharpSerializerConfig { NormalizeSchemas = true }).SerializeAsync(NewOrder(), Value(topic));
+
+        await Assert.That(ours).IsEquivalentTo(theirs, CollectionOrdering.Matching);
+        await Assert.That(await registry.GetSubjectVersionsAsync(topic + "-value")).Count().IsEqualTo(1);
     }
 
     public static async Task OlderWriter(CachedSchemaRegistryClient registry)
