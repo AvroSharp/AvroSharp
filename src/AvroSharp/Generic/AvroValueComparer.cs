@@ -7,7 +7,7 @@ namespace AvroSharp.Generic;
 
 /// <summary>
 /// Compares <see cref="AvroValue"/> data by the specification's sort order for one schema, as Apache Avro Java's
-/// <c>GenericData.compare</c> does. Instances are cached per schema and are thread-safe.
+/// <c>GenericData.compare</c> does. Instances are thread-safe; those with the default options are cached per schema.
 /// </summary>
 /// <remarks>
 /// <para>The order, from the specification:</para>
@@ -44,10 +44,10 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
 
     private readonly Node _root;
 
-    private AvroValueComparer(AvroSchema schema)
+    private AvroValueComparer(AvroSchema schema, int maxDepth)
     {
         Schema = schema;
-        _root = new Builder().Build(schema);
+        _root = new Builder(maxDepth).Build(schema);
     }
 
     /// <summary>Gets the schema values are compared by.</summary>
@@ -55,10 +55,24 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
 
     /// <summary>Gets the comparer for <paramref name="schema"/>, compiling it on first use.</summary>
     /// <param name="schema">The schema of the values.</param>
-    public static AvroValueComparer Create(AvroSchema schema)
+    public static AvroValueComparer Create(AvroSchema schema) => Create(schema, null);
+
+    /// <summary>
+    /// Gets a comparer for <paramref name="schema"/> with the depth limit of <paramref name="options"/>, as
+    /// <see cref="AvroBinaryComparer.Create"/> takes it. Comparers with the default options are cached per schema;
+    /// comparers with custom options are created each time, so keep and reuse them.
+    /// </summary>
+    /// <param name="schema">The schema of the values.</param>
+    /// <param name="options">
+    /// Limits, or <see langword="null"/> for <see cref="GenericDatumReaderOptions.Default"/>: records nested deeper than
+    /// <see cref="GenericDatumReaderOptions.MaxDepth"/> are rejected. The other options don't apply to values in memory.
+    /// </param>
+    public static AvroValueComparer Create(AvroSchema schema, GenericDatumReaderOptions? options)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        return s_cache.GetValue(schema, static s => new AvroValueComparer(s));
+        return options is null || ReferenceEquals(options, GenericDatumReaderOptions.Default)
+            ? s_cache.GetValue(schema, static s => new AvroValueComparer(s, GenericDatumReaderOptions.DefaultMaxDepth))
+            : new AvroValueComparer(schema, options.MaxDepth);
     }
 
     /// <summary>Compares two values of <see cref="Schema"/>.</summary>
@@ -66,8 +80,8 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
     /// <param name="y">The second value.</param>
     /// <returns>-1, 0 or 1, as <paramref name="x"/> sorts before, with or after <paramref name="y"/>.</returns>
     /// <exception cref="AvroException">
-    /// A value does not match the schema, two maps are compared, or records are nested more than
-    /// <see cref="GenericDatumWriterOptions.DefaultMaxDepth"/> levels deep.
+    /// A value does not match the schema, two maps are compared, or records are nested more than the options'
+    /// <see cref="GenericDatumReaderOptions.MaxDepth"/> levels deep (by default <see cref="GenericDatumReaderOptions.DefaultMaxDepth"/>).
     /// </exception>
     public int Compare(AvroValue x, AvroValue y) => _root.Compare(x, y, 0);
 
@@ -80,7 +94,7 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
         public abstract int Compare(in AvroValue x, in AvroValue y, int depth);
     }
 
-    private sealed class Builder
+    private sealed class Builder(int maxDepth)
     {
         // Schemas compare by reference.
         private readonly Dictionary<RecordSchema, RecordNode> _records = [];
@@ -104,7 +118,7 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
                 return existing;
             }
 
-            var node = new RecordNode(record);
+            var node = new RecordNode(record, maxDepth);
             _records.Add(record, node);
             node.Fields = record.Fields.ConvertAll(f => f.Order == FieldOrder.Ignore ? null : Build(f.Schema));
             return node;
@@ -152,7 +166,7 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
         private string String(in AvroValue value) => value.Reference as string ?? throw Mismatch(schema, value);
     }
 
-    private sealed class RecordNode(RecordSchema schema) : Node
+    private sealed class RecordNode(RecordSchema schema, int maxDepth) : Node
     {
         private readonly FieldOrder[] _orders = schema.Fields.ConvertAll(f => f.Order);
 
@@ -163,9 +177,9 @@ public sealed class AvroValueComparer : IComparer<AvroValue>
         {
             var left = Record(x);
             var right = Record(y);
-            if (depth >= GenericDatumWriterOptions.DefaultMaxDepth)
+            if (depth >= maxDepth)
             {
-                throw new AvroException($"Records are nested more than {GenericDatumWriterOptions.DefaultMaxDepth} levels deep; a record may contain itself.");
+                throw new AvroException($"Records are nested more than {maxDepth} levels deep; a record may contain itself.");
             }
 
             var fields = Fields;

@@ -202,7 +202,7 @@ Schema errors are reported in the compiler's format, `path(line,column): error A
 | 3 | `schema compat`: partially compatible. The reader can be created, but some values can't be read. |
 | 4 | `schema compat`: incompatible, or warnings with `--warnings-as-errors`. |
 
-Errors go to standard error; results and informational messages go to standard output, except that `file repair` reports what it kept, and `file random` the seed it chose, on standard error, so standard output can carry the file (`-o -`). `fromjson`, `repair` and any input given as `-` are read into memory whole.
+Errors go to standard error; results and informational messages go to standard output, except that `file repair` reports what it kept, and `file random` the seed it chose, on standard error, so standard output can carry the file (`-o -`). The `file` commands read their inputs once, from start to end, so an input can be `-` (a pipe): `fromjson` holds one JSON value at a time, `repair` one block, and the others what the reader buffers.
 
 ## In a build or CI
 

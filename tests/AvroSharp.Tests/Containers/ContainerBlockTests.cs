@@ -80,6 +80,135 @@ public class ContainerBlockTests
     }
 
     [Test]
+    public async Task ConcatAsync_WritesWhatConcatWrites()
+    {
+        var rows = ContainerFileTests.Rows(120);
+        var first = ContainerFileTests.WriteFile(rows.Take(50), DeflateCodec);
+        var second = ContainerFileTests.WriteFile(rows.Skip(50).Take(40), NullCodec);
+        var third = ContainerFileTests.WriteFile(rows.Skip(90), DeflateCodec);
+
+        var expected = new MemoryStream();
+        AvroFile.Concat(expected, [new MemoryStream(first), new MemoryStream(second), new MemoryStream(third)]);
+        using var firstInput = new AsyncOnlyStream(first);
+        using var secondInput = new AsyncOnlyStream(second);
+        using var thirdInput = new AsyncOnlyStream(third);
+        var actual = new MemoryStream();
+        await AvroFile.ConcatAsync(actual, [firstInput, secondInput, thirdInput]);
+
+        // The sync marker is random per file: everything else matches.
+        await Assert.That(ReadAll(actual.ToArray()).SequenceEqual(rows)).IsTrue();
+        await Assert.That(Blocks(actual.ToArray()).Select(b => (b.Count, Hex: Convert.ToHexString(b.Data.Span))))
+            .IsEquivalentTo(Blocks(expected.ToArray()).Select(b => (b.Count, Hex: Convert.ToHexString(b.Data.Span))), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ConcatAsync_RejectsAnotherSchema_AndHonorsCancellation()
+    {
+        var file = ContainerFileTests.WriteFile(ContainerFileTests.Rows(3), NullCodec);
+        var other = WriteInts([1, 2, 3], NullCodec);
+
+        var ex = await Assert.ThrowsAsync<AvroException>(async () => await AvroFile.ConcatAsync(new MemoryStream(), [new MemoryStream(file), new MemoryStream(other)]));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await AvroFile.ConcatAsync(new MemoryStream(), []));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await AvroFile.ConcatAsync(new MemoryStream(), [new MemoryStream(file)], cancellationToken: new System.Threading.CancellationToken(canceled: true)));
+
+        await Assert.That(ex!.Message).Contains("Input 1");
+    }
+
+    [Test]
+    public async Task TryReadBlockAsync_ReadsTheBlocksTryReadBlockReads()
+    {
+        var rows = ContainerFileTests.Rows(60);
+        var file = ContainerFileTests.WriteFile(rows, DeflateCodec);
+        var expected = Blocks(file);
+        using var input = new AsyncOnlyStream(file);
+        var reader = await AvroFileReader.OpenGenericAsync(input);
+        await using (reader)
+        {
+            var blocks = new List<AvroFileBlock>();
+            while (await reader.TryReadBlockAsync() is { } block)
+            {
+                blocks.Add(block);
+            }
+
+            await Assert.That(blocks.Select(b => (b.Count, Hex: Convert.ToHexString(b.Data.Span))))
+                .IsEquivalentTo(expected.Select(b => (b.Count, Hex: Convert.ToHexString(b.Data.Span))), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            await Assert.That(await reader.TryReadBlockAsync()).IsNull();
+        }
+    }
+
+    [Test]
+    public async Task TryReadBlockAsync_MixesWithObjects_AWholeBlockAtATime()
+    {
+        var rows = ContainerFileTests.Rows(60);
+        var file = ContainerFileTests.WriteFile(rows, NullCodec);
+        using var reader = AvroFileReader.OpenGeneric(new MemoryStream(file));
+
+        var first = await reader.TryReadBlockAsync();
+        await Assert.That(reader.TryRead(out var next)).IsTrue();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () => await reader.TryReadBlockAsync());
+
+        await Assert.That(next).IsEqualTo(rows[(int)first!.Count]);
+        await Assert.That(error!.Message).Contains("still unread");
+    }
+
+    [Test]
+    public async Task Append_ReadsTheHeaderWithTheReaderOptions()
+    {
+        // The header's schema is longer than a limit of 16 bytes; a reader codec of the file's name is used to append.
+        var codec = new RenamedCodec("custom");
+        var schema = ContainerFileTests.Rows(1)[0].AsRecord().Schema;
+        var file = new MemoryStream();
+        using (var writer = AvroFileWriter.CreateGeneric(file, schema, new AvroFileWriterOptions { Codec = codec, LeaveOpen = true }))
+        {
+            writer.Write(ContainerFileTests.Rows(1)[0]);
+        }
+
+        var tight = new AvroFileReaderOptions { MaxSchemaLength = 16, Codecs = [codec] };
+        var schemaError = Assert.Throws<AvroDataException>(() => AvroFileWriter.OpenAppendGeneric(file, null, null, null, tight));
+        var codecError = Assert.Throws<AvroException>(() => AvroFileWriter.OpenAppendGeneric(file, options: new AvroFileWriterOptions { LeaveOpen = true }));
+
+        using (var writer = AvroFileWriter.OpenAppendGeneric(file, null, new AvroFileWriterOptions { LeaveOpen = true }, null, new AvroFileReaderOptions { Codecs = [codec] }))
+        {
+            writer.Write(ContainerFileTests.Rows(2)[1]);
+        }
+
+        var appendedAsync = await AvroFileWriter.OpenAppendGenericAsync(file, null, new AvroFileWriterOptions { LeaveOpen = true }, null, new AvroFileReaderOptions { Codecs = [codec] });
+        await using (appendedAsync)
+        {
+            appendedAsync.Write(ContainerFileTests.Rows(3)[2]);
+        }
+
+        await Assert.That(schemaError.Message).Contains("MaxSchemaLength");
+        await Assert.That(codecError.Message).Contains("custom");
+        using var reader = AvroFileReader.OpenGeneric(new MemoryStream(file.ToArray()), options: new AvroFileReaderOptions { Codecs = [codec] });
+        await Assert.That(reader.ReadAll().SequenceEqual(ContainerFileTests.Rows(3))).IsTrue();
+    }
+
+    [Test]
+    public async Task AppendOfT_TakesReaderOptions_AndLeavesTheStreamOpen()
+    {
+        var file = new MemoryStream();
+        Fill(file, WriteInts([1, 2], NullCodec));
+        var intSchema = AvroSchema.Parse("\"int\"");
+        var datumWriter = GenericDatumWriter.Create(intSchema);
+        AvroSharp.Serialization.AvroWriteAction<int> write = (ref w, v) => datumWriter.Write(ref w, v);
+
+        // LeaveOpen = false in the reader options is ignored: the writer still has the stream.
+        using (var writer = AvroFileWriter.OpenAppend(file, intSchema, write, new AvroFileWriterOptions { LeaveOpen = true }, new AvroFileReaderOptions { LeaveOpen = false }))
+        {
+            writer.Write(3);
+        }
+
+        var appendedAsync = await AvroFileWriter.OpenAppendAsync(file, intSchema, write, new AvroFileWriterOptions { LeaveOpen = true }, new AvroFileReaderOptions());
+        await using (appendedAsync)
+        {
+            appendedAsync.Write(4);
+        }
+
+        await Assert.That(ReadAll(file.ToArray()).Select(v => v.AsInt32())).IsEquivalentTo([1, 2, 3, 4], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task WriteBlock_RejectsABlockOfAnotherSchema()
     {
         var block = Blocks(WriteInts([1], NullCodec)).Single();
@@ -350,6 +479,54 @@ public class ContainerBlockTests
     private sealed class UnseekableStream : MemoryStream
     {
         public override bool CanSeek => false;
+    }
+
+    // A stream that fails synchronous reads, so an asynchronous method is seen to read only asynchronously.
+    private sealed class AsyncOnlyStream(byte[] data) : Stream
+    {
+        private int _position;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("A synchronous read.");
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancellationToken) =>
+            Task.FromResult(Take(buffer.AsSpan(offset, count)));
+
+#if NETCOREAPP
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, System.Threading.CancellationToken cancellationToken = default) =>
+            new(Take(buffer.Span));
+#endif
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private int Take(Span<byte> buffer)
+        {
+            var read = Math.Min(buffer.Length, data.Length - _position);
+            data.AsSpan(_position, read).CopyTo(buffer);
+            _position += read;
+            return read;
+        }
     }
 
     // The null codec under another name.

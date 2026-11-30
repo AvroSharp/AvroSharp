@@ -166,6 +166,14 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
         WriteToStream(new ArraySegment<byte>(frame));
     }
 
+    // WriteBlockAsync with the limit of the reader the block came from (AvroFile.ConcatAsync).
+    internal async ValueTask WriteBlockWithLimitAsync(AvroFileBlock block, bool recompress, int maxBlockLength, CancellationToken cancellationToken)
+    {
+        var frame = FrameForeignBlock(block, recompress, maxBlockLength);
+        await FlushBlockAsync(cancellationToken).ConfigureAwait(false);
+        await WriteToStreamAsync(new ArraySegment<byte>(frame), cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Writes a block read from another file, as <see cref="WriteBlock"/> does, asynchronously.</summary>
     /// <param name="block">The block.</param>
     /// <param name="recompress">Whether to decompress and compress the block even when the codecs are the same.</param>

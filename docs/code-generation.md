@@ -124,6 +124,17 @@ Set these in the project file (or a `Directory.Build.props`). Each one has the s
 </ItemGroup>
 ```
 
+**Mixing the Apache.Avro compatibility mode with other files.** AvroSharp's own serializers read and write every combination. Apache.Avro's `SpecificDatumWriter<T>` and `SpecificDatumReader<T>` accept a type only when the files of the records and fixed types it reaches are in the mode too. That means its fields' types, and the types inside their arrays, maps and unions, all the way down:
+
+| A record in the mode, with a field of… | Apache.Avro's specific writer and reader |
+|---|---|
+| a record or fixed type from a file in the mode | work |
+| a record or fixed type from a file not in the mode | fail, both ways: Apache.Avro needs its own `ISpecificRecord` and `SpecificFixed` there |
+| an enum from a file not in the mode | work: Apache.Avro maps enums by their symbols, which the C# enum keeps |
+| a logical type, with `AvroSharpLogicalTypes=raw` on the file | work: the mode always uses Apache.Avro's .NET types for logical types (`DateTime`, `TimeSpan`, `Guid`, `AvroDecimal`), and the file's `AvroSharpLogicalTypes` doesn't apply to it. `"avrosharp.logicalType": "raw"` on one schema is an error there (AVROGEN003). |
+
+A record that isn't in the mode can have fields of types that are. Apache.Avro can't read or write that record, but it can read and write those types on their own. To move a group of types to AvroSharp one file at a time, start with the types that nothing else in the mode uses.
+
 The C# version and the target framework come from the project: with C# 7.3 (netstandard2.0 and .NET Framework projects) the code has no nullable annotations, and on targets without `DateOnly`/`TimeOnly` it uses `DateTime` and `TimeSpan`. The generated code needs C# 7.2 or later: with C# 7.0 or 7.1 the generator reports AVROGEN003 and generates nothing.
 
 ## Type mapping

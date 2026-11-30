@@ -117,7 +117,7 @@ using (var reader = AvroFileReader.OpenGeneric(new MemoryStream(combined.ToArray
 }
 ```
 
-Both are built on blocks as stored: [`TryReadBlock`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileReader-1.TryReadBlock.html) reads one, and [`WriteBlock`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileWriter-1.WriteBlock.html) writes it to another file, recompressing it when the codecs differ. The [`avrosharp` tool](../cli.md#file-container-files) does the same from the command line, with `file concat` and `file recodec`.
+Both are built on blocks as stored: [`TryReadBlock`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileReader-1.TryReadBlock.html) reads one, and [`WriteBlock`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileWriter-1.WriteBlock.html) writes it to another file, recompressing it when the codecs differ. Each has an asynchronous form: `ConcatAsync`, `TryReadBlockAsync` and `WriteBlockAsync`. The overloads of `OpenAppendGeneric` and `OpenAppend` that take `AvroFileReaderOptions` read the header with those limits and codecs, for a file whose schema is larger than the default limit or whose codec isn't built in. The [`avrosharp` tool](../cli.md#file-container-files) does the same from the command line, with `file concat` and `file recodec`.
 
 ## Read as a newer schema version
 

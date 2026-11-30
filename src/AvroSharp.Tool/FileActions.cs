@@ -36,27 +36,28 @@ internal sealed class FileActions(ToolConsole console)
     public int FromJson(string jsonPath, string schemaPath, string outputPath, AvroCodec codec) => Run(() =>
     {
         var schema = ReadSchema(schemaPath);
-        var json = ReadAllBytes(jsonPath);
-
         var jsonReader = GenericDatumJsonReader.Create(schema);
+        using var input = OpenInput(jsonPath);
         using var output = OpenOutput(outputPath);
         using var writer = AvroFileWriter.CreateGeneric(output, schema, new AvroFileWriterOptions { Codec = codec, LeaveOpen = true });
 
-        // Values one after another, separated by whitespace: each is read by a reader of the rest of the text.
-        ReadOnlySpan<byte> data = json.AsSpan(json.AsSpan().StartsWith("﻿"u8) ? 3 : 0);
-        for (var number = 1; SkipWhitespace(ref data); number++)
+        // Values one after another, separated by whitespace, read a value at a time: the text is buffered until it holds
+        // a whole value, which a reader of just that value then reads.
+        var options = new JsonReaderOptions { MaxDepth = (8 * GenericDatumReaderOptions.DefaultMaxDepth) + 64 };
+        var text = new JsonText(input);
+        for (var number = 1; text.SkipWhitespace(); number++)
         {
-            var reader = new Utf8JsonReader(data, new JsonReaderOptions { MaxDepth = (8 * GenericDatumReaderOptions.DefaultMaxDepth) + 64 });
             try
             {
+                var length = text.NextValueLength(options);
+                var reader = new Utf8JsonReader(text.Data[..length], options);
                 writer.Write(jsonReader.Read(ref reader));
+                text.Consume(length);
             }
             catch (Exception ex) when (ex is AvroException or JsonException)
             {
                 throw new AvroException($"Value {number}: {ex.Message}", ex);
             }
-
-            data = data[(int)reader.BytesConsumed..];
         }
     });
 
@@ -192,11 +193,100 @@ internal sealed class FileActions(ToolConsole console)
 
     public int Repair(string file, string outputPath) => Run(() =>
     {
-        var data = ReadAllBytes(file);
+        using var input = OpenInput(file);
         using var output = OpenOutput(outputPath);
-        var report = FileRepair.Repair(data, output, s_readerOptions);
+        var report = FileRepair.Repair(input, output, s_readerOptions);
         console.Error.WriteLine(report);
     });
+
+    /// <summary>JSON text read from a stream as far as it is needed: whitespace, and a whole value at a time.</summary>
+    private sealed class JsonText(Stream stream)
+    {
+        private byte[] _buffer = new byte[64 * 1024];
+        private int _start;
+        private int _end;
+        private bool _ended;
+        private bool _started;
+
+        public ReadOnlySpan<byte> Data => _buffer.AsSpan(_start, _end - _start);
+
+        /// <summary>Skips JSON whitespace (and a byte order mark at the start); whether anything is left.</summary>
+        public bool SkipWhitespace()
+        {
+            if (!_started)
+            {
+                _started = true;
+                Fill(3);
+                if (Data.StartsWith("\ufeff"u8))
+                {
+                    _start += 3;
+                }
+            }
+
+            while (true)
+            {
+                while (_start < _end && _buffer[_start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                {
+                    _start++;
+                }
+
+                if (_start < _end)
+                {
+                    return true;
+                }
+
+                if (!Fill(1))
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>The length of the value at the start, read from the stream until it is whole.</summary>
+        /// <exception cref="JsonException">The value is malformed, or the text ends inside it.</exception>
+        public int NextValueLength(JsonReaderOptions options)
+        {
+            while (true)
+            {
+                // Until the stream ends, a value that runs to the end of what is read may go on (a number, or an
+                // unfinished object): the reader then asks for more.
+                var probe = new Utf8JsonReader(Data, _ended, new JsonReaderState(options));
+                if (probe.Read() && probe.TrySkip())
+                {
+                    return (int)probe.BytesConsumed;
+                }
+
+                Fill(_end - _start + 1);
+            }
+        }
+
+        public void Consume(int count) => _start += count;
+
+        // Reads until at least count bytes are unread, or the stream ends; whether there are.
+        private bool Fill(int count)
+        {
+            while (_end - _start < count && !_ended)
+            {
+                if (_start > 0)
+                {
+                    Buffer.BlockCopy(_buffer, _start, _buffer, 0, _end - _start);
+                    _end -= _start;
+                    _start = 0;
+                }
+
+                if (_end == _buffer.Length)
+                {
+                    Array.Resize(ref _buffer, _buffer.Length * 2);
+                }
+
+                var read = stream.Read(_buffer, _end, _buffer.Length - _end);
+                _ended = read == 0;
+                _end += read;
+            }
+
+            return _end - _start >= count;
+        }
+    }
 
     /// <summary>Disposes the items it holds, all of them, in order.</summary>
     private sealed class DisposableList<T> : IDisposable
@@ -238,19 +328,6 @@ internal sealed class FileActions(ToolConsole console)
         {
             throw new AvroException($"'{file}' has the schema {schema.CanonicalForm}, not the first file's {expected.CanonicalForm}.");
         }
-    }
-
-    // Skips JSON whitespace; false when nothing is left.
-    private static bool SkipWhitespace(ref ReadOnlySpan<byte> data)
-    {
-        var i = 0;
-        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-        {
-            i++;
-        }
-
-        data = data[i..];
-        return data.Length > 0;
     }
 
     private static AvroSchema ReadSchema(string path) => AvroSchema.Parse(File.ReadAllText(path));
@@ -308,25 +385,15 @@ internal sealed class FileActions(ToolConsole console)
         _outputs.Clear();
     }
 
-    // Standard input is read whole, so readers that seek work on it.
-    private Stream OpenInput(string path) =>
-        string.Equals(path, Standard, StringComparison.Ordinal) ? new MemoryStream(ReadAllBytes(path), writable: false) : File.OpenRead(path);
-
-    private byte[] ReadAllBytes(string path)
+    // Standard input is read as it comes: every command reads its inputs once, from the start.
+    private Stream OpenInput(string path)
     {
-        if (!string.Equals(path, Standard, StringComparison.Ordinal))
+        if (string.Equals(path, Standard, StringComparison.Ordinal))
         {
-            return File.ReadAllBytes(path);
+            return console.OpenStandardInput();
         }
 
-        var bytes = new System.Buffers.ArrayBufferWriter<byte>();
-        using var input = console.OpenStandardInput();
-        for (int read; (read = input.Read(bytes.GetSpan(64 * 1024))) > 0;)
-        {
-            bytes.Advance(read);
-        }
-
-        return bytes.WrittenSpan.ToArray();
+        return File.OpenRead(path);
     }
 
     private Stream OpenOutput(string path)
