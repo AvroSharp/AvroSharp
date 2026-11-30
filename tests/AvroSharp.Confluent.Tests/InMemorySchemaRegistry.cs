@@ -247,7 +247,7 @@ internal sealed class InMemorySchemaRegistry : ISchemaRegistryClient
     private const string DefaultContext = ".";
 
     private static string ContextOf(string subject) =>
-        subject.StartsWith(":.", StringComparison.Ordinal) && subject.IndexOf(':', 2) is var end and > 0 ? subject[1..end] : DefaultContext;
+        subject.StartsWith(":.", StringComparison.Ordinal) && subject.AsSpan(2).IndexOf(':') is var end and >= 0 ? subject[1..(end + 2)] : DefaultContext;
 
     private RegisteredSchema ById(string context, int id) =>
         _byId.Find(s => s.Id == id && string.Equals(ContextOf(s.Subject), context, StringComparison.Ordinal)) ?? throw NotFound($"No schema has the ID {id} in the context '{context}'.");
