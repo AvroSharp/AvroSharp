@@ -293,6 +293,24 @@ public class SortOrderTests
     }
 
     [Test]
+    public async Task Value_TakesTheDepthLimitOfReaderOptions()
+    {
+        // A list of three nodes is records three deep: within a limit of 3, beyond one of 2.
+        var schema = (RecordSchema)AvroSchema.Parse("""{"type":"record","name":"Node","fields":[{"name":"next","type":["null","Node"]}]}""");
+        var list = AvroValue.FromRecord(new GenericRecord(schema) { ["next"] = AvroValue.FromRecord(new GenericRecord(schema) { ["next"] = AvroValue.FromRecord(new GenericRecord(schema) { ["next"] = AvroValue.Null }) }) });
+
+        var within = AvroValueComparer.Create(schema, new GenericDatumReaderOptions { MaxDepth = 3 });
+        var beyond = AvroValueComparer.Create(schema, new GenericDatumReaderOptions { MaxDepth = 2 });
+        var ex = Assert.Throws<AvroException>(() => beyond.Compare(list, list));
+
+        await Assert.That(within.Compare(list, list)).IsEqualTo(0);
+        await Assert.That(ex.Message).Contains("more than 2 levels");
+        await Assert.That(AvroValueComparer.Create(schema, null)).IsSameReferenceAs(AvroValueComparer.Create(schema));
+        await Assert.That(AvroValueComparer.Create(schema, GenericDatumReaderOptions.Default)).IsSameReferenceAs(AvroValueComparer.Create(schema));
+        await Assert.That(within).IsNotSameReferenceAs(AvroValueComparer.Create(schema, new GenericDatumReaderOptions { MaxDepth = 3 }));
+    }
+
+    [Test]
     public async Task Comparers_AreCachedPerSchema()
     {
         var schema = AvroSchema.Parse("\"int\"");

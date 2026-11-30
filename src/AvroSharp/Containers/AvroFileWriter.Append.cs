@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,14 +28,35 @@ public static partial class AvroFileWriter
     /// <exception cref="ArgumentException">The stream can't be read, written and seeked, or the options have metadata.</exception>
     /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
     /// <exception cref="AvroDataException">The file's header is malformed, or the file does not end at a block boundary.</exception>
-    public static AvroFileWriter<T> OpenAppend<T>(Stream stream, AvroSchema schema, AvroWriteAction<T> write, AvroFileWriterOptions? options = null)
+    public static AvroFileWriter<T> OpenAppend<T>(Stream stream, AvroSchema schema, AvroWriteAction<T> write, AvroFileWriterOptions? options = null) =>
+        OpenAppend(stream, schema, write, options, fileReaderOptions: null);
+
+    /// <summary>
+    /// Opens a container file to append to, as <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>
+    /// does, reading its header with the given limits and codecs.
+    /// </summary>
+    /// <typeparam name="T">The type of the objects.</typeparam>
+    /// <param name="stream">The file: readable, writable and seekable.</param>
+    /// <param name="schema">The schema of the objects; it must be the file's (the same canonical form).</param>
+    /// <param name="write">Writes one object in <paramref name="schema"/>'s encoding.</param>
+    /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
+    /// <param name="fileReaderOptions">
+    /// How to read the file's header, or <see langword="null"/> for the defaults: <see cref="AvroFileReaderOptions.MaxSchemaLength"/>
+    /// bounds its schema, and with the default (null) codec in <paramref name="options"/>, a codec in
+    /// <see cref="AvroFileReaderOptions.Codecs"/> of the file's name is used to append, as a built-in one is.
+    /// <see cref="AvroFileReaderOptions.LeaveOpen"/> is ignored: the stream stays open for the writer.
+    /// </param>
+    /// <exception cref="ArgumentException">The stream can't be read, written and seeked, or the options have metadata.</exception>
+    /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
+    /// <exception cref="AvroDataException">The file's header is malformed, or the file does not end at a block boundary.</exception>
+    public static AvroFileWriter<T> OpenAppend<T>(Stream stream, AvroSchema schema, AvroWriteAction<T> write, AvroFileWriterOptions? options, AvroFileReaderOptions? fileReaderOptions)
     {
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(write);
         options = CheckAppendable(stream, options);
         return stream.Length == 0
             ? new AvroFileWriter<T>(stream, schema, write, options)
-            : Append(stream, schema, write, options, ReadAppendHeader(stream));
+            : Append(stream, schema, write, options, ReadAppendHeader(stream, fileReaderOptions));
     }
 
     /// <summary>Opens a container file to append to, as <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/> does, reading its header asynchronously.</summary>
@@ -47,14 +69,28 @@ public static partial class AvroFileWriter
     /// <exception cref="ArgumentException">The stream can't be read, written and seeked, or the options have metadata.</exception>
     /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
     /// <exception cref="AvroDataException">The file's header is malformed.</exception>
-    public static async ValueTask<AvroFileWriter<T>> OpenAppendAsync<T>(Stream stream, AvroSchema schema, AvroWriteAction<T> write, AvroFileWriterOptions? options = null, CancellationToken cancellationToken = default)
+    public static ValueTask<AvroFileWriter<T>> OpenAppendAsync<T>(Stream stream, AvroSchema schema, AvroWriteAction<T> write, AvroFileWriterOptions? options = null, CancellationToken cancellationToken = default) =>
+        OpenAppendAsync(stream, schema, write, options, fileReaderOptions: null, cancellationToken);
+
+    /// <summary>Opens a container file to append to, as <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?, AvroFileReaderOptions?)"/> does, reading its header asynchronously.</summary>
+    /// <typeparam name="T">The type of the objects.</typeparam>
+    /// <param name="stream">The file: readable, writable and seekable.</param>
+    /// <param name="schema">The schema of the objects; it must be the file's (the same canonical form).</param>
+    /// <param name="write">Writes one object in <paramref name="schema"/>'s encoding.</param>
+    /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
+    /// <param name="fileReaderOptions">How to read the file's header, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?, AvroFileReaderOptions?)"/>.</param>
+    /// <param name="cancellationToken">Cancels reading the header.</param>
+    /// <exception cref="ArgumentException">The stream can't be read, written and seeked, or the options have metadata.</exception>
+    /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
+    /// <exception cref="AvroDataException">The file's header is malformed.</exception>
+    public static async ValueTask<AvroFileWriter<T>> OpenAppendAsync<T>(Stream stream, AvroSchema schema, AvroWriteAction<T> write, AvroFileWriterOptions? options, AvroFileReaderOptions? fileReaderOptions, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(write);
         options = CheckAppendable(stream, options);
         return stream.Length == 0
             ? new AvroFileWriter<T>(stream, schema, write, options)
-            : Append(stream, schema, write, options, await ReadAppendHeaderAsync(stream, cancellationToken).ConfigureAwait(false));
+            : Append(stream, schema, write, options, await ReadAppendHeaderAsync(stream, fileReaderOptions, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -68,15 +104,30 @@ public static partial class AvroFileWriter
     /// <exception cref="ArgumentException">The stream can't be read, written and seeked, the options have metadata, or the stream is empty and no schema is given.</exception>
     /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
     /// <exception cref="AvroDataException">The file's header is malformed.</exception>
-    public static AvroFileWriter<AvroValue> OpenAppendGeneric(Stream stream, AvroSchema? schema = null, AvroFileWriterOptions? options = null, GenericDatumWriterOptions? writerOptions = null)
+    public static AvroFileWriter<AvroValue> OpenAppendGeneric(Stream stream, AvroSchema? schema = null, AvroFileWriterOptions? options = null, GenericDatumWriterOptions? writerOptions = null) =>
+        OpenAppendGeneric(stream, schema, options, writerOptions, fileReaderOptions: null);
+
+    /// <summary>
+    /// Opens a container file to append generic values to, as <see cref="OpenAppendGeneric(Stream, AvroSchema?, AvroFileWriterOptions?, GenericDatumWriterOptions?)"/>
+    /// does, reading its header with the given limits and codecs.
+    /// </summary>
+    /// <param name="stream">The file: readable, writable and seekable.</param>
+    /// <param name="schema">The schema of the values, or <see langword="null"/> for the file's; an empty stream needs one.</param>
+    /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
+    /// <param name="writerOptions">The generic writer's options, or <see langword="null"/> for the defaults.</param>
+    /// <param name="fileReaderOptions">How to read the file's header, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?, AvroFileReaderOptions?)"/>.</param>
+    /// <exception cref="ArgumentException">The stream can't be read, written and seeked, the options have metadata, or the stream is empty and no schema is given.</exception>
+    /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
+    /// <exception cref="AvroDataException">The file's header is malformed.</exception>
+    public static AvroFileWriter<AvroValue> OpenAppendGeneric(Stream stream, AvroSchema? schema, AvroFileWriterOptions? options, GenericDatumWriterOptions? writerOptions, AvroFileReaderOptions? fileReaderOptions)
     {
         options = CheckAppendable(stream, options);
         return stream.Length == 0
             ? CreateGeneric(stream, schema ?? throw EmptyNeedsSchema(nameof(schema)), options, writerOptions)
-            : AppendGeneric(stream, schema, options, writerOptions, ReadAppendHeader(stream));
+            : AppendGeneric(stream, schema, options, writerOptions, ReadAppendHeader(stream, fileReaderOptions));
     }
 
-    /// <summary>Opens a container file to append generic values to, as <see cref="OpenAppendGeneric"/> does, reading its header asynchronously.</summary>
+    /// <summary>Opens a container file to append generic values to, as <see cref="OpenAppendGeneric(Stream, AvroSchema?, AvroFileWriterOptions?, GenericDatumWriterOptions?)"/> does, reading its header asynchronously.</summary>
     /// <param name="stream">The file: readable, writable and seekable.</param>
     /// <param name="schema">The schema of the values, or <see langword="null"/> for the file's; an empty stream needs one.</param>
     /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
@@ -85,12 +136,25 @@ public static partial class AvroFileWriter
     /// <exception cref="ArgumentException">The stream can't be read, written and seeked, the options have metadata, or the stream is empty and no schema is given.</exception>
     /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
     /// <exception cref="AvroDataException">The file's header is malformed.</exception>
-    public static async ValueTask<AvroFileWriter<AvroValue>> OpenAppendGenericAsync(Stream stream, AvroSchema? schema = null, AvroFileWriterOptions? options = null, GenericDatumWriterOptions? writerOptions = null, CancellationToken cancellationToken = default)
+    public static ValueTask<AvroFileWriter<AvroValue>> OpenAppendGenericAsync(Stream stream, AvroSchema? schema = null, AvroFileWriterOptions? options = null, GenericDatumWriterOptions? writerOptions = null, CancellationToken cancellationToken = default) =>
+        OpenAppendGenericAsync(stream, schema, options, writerOptions, fileReaderOptions: null, cancellationToken);
+
+    /// <summary>Opens a container file to append generic values to, as <see cref="OpenAppendGeneric(Stream, AvroSchema?, AvroFileWriterOptions?, GenericDatumWriterOptions?, AvroFileReaderOptions?)"/> does, reading its header asynchronously.</summary>
+    /// <param name="stream">The file: readable, writable and seekable.</param>
+    /// <param name="schema">The schema of the values, or <see langword="null"/> for the file's; an empty stream needs one.</param>
+    /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
+    /// <param name="writerOptions">The generic writer's options, or <see langword="null"/> for the defaults.</param>
+    /// <param name="fileReaderOptions">How to read the file's header, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?, AvroFileReaderOptions?)"/>.</param>
+    /// <param name="cancellationToken">Cancels reading the header.</param>
+    /// <exception cref="ArgumentException">The stream can't be read, written and seeked, the options have metadata, or the stream is empty and no schema is given.</exception>
+    /// <exception cref="AvroException">The file's schema or codec is not the writer's.</exception>
+    /// <exception cref="AvroDataException">The file's header is malformed.</exception>
+    public static async ValueTask<AvroFileWriter<AvroValue>> OpenAppendGenericAsync(Stream stream, AvroSchema? schema, AvroFileWriterOptions? options, GenericDatumWriterOptions? writerOptions, AvroFileReaderOptions? fileReaderOptions, CancellationToken cancellationToken = default)
     {
         options = CheckAppendable(stream, options);
         return stream.Length == 0
             ? CreateGeneric(stream, schema ?? throw EmptyNeedsSchema(nameof(schema)), options, writerOptions)
-            : AppendGeneric(stream, schema, options, writerOptions, await ReadAppendHeaderAsync(stream, cancellationToken).ConfigureAwait(false));
+            : AppendGeneric(stream, schema, options, writerOptions, await ReadAppendHeaderAsync(stream, fileReaderOptions, cancellationToken).ConfigureAwait(false));
     }
 
 #if NET8_0_OR_GREATER
@@ -116,6 +180,31 @@ public static partial class AvroFileWriter
     public static ValueTask<AvroFileWriter<T>> OpenAppendAsync<T>(Stream stream, AvroFileWriterOptions? options = null, CancellationToken cancellationToken = default)
         where T : IAvroSerializable<T> =>
         OpenAppendAsync(stream, T.Schema, AvroSerializable<T>.Write, options, cancellationToken);
+
+    /// <summary>Opens a container file of a generated type to append to, reading its header with the given limits and codecs.</summary>
+    /// <typeparam name="T">A generated type.</typeparam>
+    /// <param name="stream">The file: readable, writable and seekable.</param>
+    /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
+    /// <param name="fileReaderOptions">How to read the file's header, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?, AvroFileReaderOptions?)"/>.</param>
+    /// <exception cref="ArgumentException">The stream can't be read, written and seeked, or the options have metadata.</exception>
+    /// <exception cref="AvroException">The file's schema or codec is not the type's.</exception>
+    /// <exception cref="AvroDataException">The file's header is malformed.</exception>
+    public static AvroFileWriter<T> OpenAppend<T>(Stream stream, AvroFileWriterOptions? options, AvroFileReaderOptions? fileReaderOptions)
+        where T : IAvroSerializable<T> =>
+        OpenAppend(stream, T.Schema, AvroSerializable<T>.Write, options, fileReaderOptions);
+
+    /// <summary>Opens a container file of a generated type to append to, reading its header asynchronously with the given limits and codecs.</summary>
+    /// <typeparam name="T">A generated type.</typeparam>
+    /// <param name="stream">The file: readable, writable and seekable.</param>
+    /// <param name="options">The file options, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?)"/>.</param>
+    /// <param name="fileReaderOptions">How to read the file's header, or <see langword="null"/> for the defaults; see <see cref="OpenAppend{T}(Stream, AvroSchema, AvroWriteAction{T}, AvroFileWriterOptions?, AvroFileReaderOptions?)"/>.</param>
+    /// <param name="cancellationToken">Cancels reading the header.</param>
+    /// <exception cref="ArgumentException">The stream can't be read, written and seeked, or the options have metadata.</exception>
+    /// <exception cref="AvroException">The file's schema or codec is not the type's.</exception>
+    /// <exception cref="AvroDataException">The file's header is malformed.</exception>
+    public static ValueTask<AvroFileWriter<T>> OpenAppendAsync<T>(Stream stream, AvroFileWriterOptions? options, AvroFileReaderOptions? fileReaderOptions, CancellationToken cancellationToken = default)
+        where T : IAvroSerializable<T> =>
+        OpenAppendAsync(stream, T.Schema, AvroSerializable<T>.Write, options, fileReaderOptions, cancellationToken);
 #endif
 
     private static AvroFileWriterOptions CheckAppendable(Stream stream, AvroFileWriterOptions? options)
@@ -138,22 +227,28 @@ public static partial class AvroFileWriter
     private static ArgumentException EmptyNeedsSchema(string paramName) =>
         new("The stream is empty, so it has no schema to append with; give one.", paramName);
 
-    private static AppendHeader ReadAppendHeader(Stream stream)
+    // The header is read with the caller's limits and codecs, and the stream is kept open for the writer.
+    private static AvroFileReaderOptions HeaderOptions(AvroFileReaderOptions? options) =>
+        (options ?? AvroFileReaderOptions.Default).LeavingOpen();
+
+    private static AppendHeader ReadAppendHeader(Stream stream, AvroFileReaderOptions? fileReaderOptions)
     {
         stream.Position = 0;
-        using var reader = new AvroFileReader<AvroValue>(stream, new AvroFileReaderOptions { LeaveOpen = true }, requireCodec: false);
+        var options = HeaderOptions(fileReaderOptions);
+        using var reader = new AvroFileReader<AvroValue>(stream, options, requireCodec: false);
         reader.ReadHeader();
-        return new AppendHeader(reader.WriterSchema, reader.CodecName, reader.SyncMarker.ToArray());
+        return new AppendHeader(reader.WriterSchema, reader.CodecName, reader.SyncMarker.ToArray(), options.Codecs);
     }
 
-    private static async ValueTask<AppendHeader> ReadAppendHeaderAsync(Stream stream, CancellationToken cancellationToken)
+    private static async ValueTask<AppendHeader> ReadAppendHeaderAsync(Stream stream, AvroFileReaderOptions? fileReaderOptions, CancellationToken cancellationToken)
     {
         stream.Position = 0;
-        var reader = new AvroFileReader<AvroValue>(stream, new AvroFileReaderOptions { LeaveOpen = true }, requireCodec: false);
+        var options = HeaderOptions(fileReaderOptions);
+        var reader = new AvroFileReader<AvroValue>(stream, options, requireCodec: false);
         try
         {
             await reader.ReadHeaderAsync(cancellationToken).ConfigureAwait(false);
-            return new AppendHeader(reader.WriterSchema, reader.CodecName, reader.SyncMarker.ToArray());
+            return new AppendHeader(reader.WriterSchema, reader.CodecName, reader.SyncMarker.ToArray(), options.Codecs);
         }
         finally
         {
@@ -176,11 +271,12 @@ public static partial class AvroFileWriter
             throw new AvroException($"The file's schema is {header.Schema.CanonicalForm}, not the writer's {schema.CanonicalForm}; appending needs the same schema.");
         }
 
-        // The options' codec when it is the file's; the default (null) codec also stands for a built-in one.
+        // The options' codec when it is the file's; the default (null) codec also stands for a built-in one, or one the
+        // reader options name.
         var codec = string.Equals(options.Codec.Name, header.CodecName, StringComparison.Ordinal)
             ? options.Codec
-            : ReferenceEquals(options.Codec, AvroCodec.Null) && AvroFileReader<AvroValue>.FindCodec(header.CodecName, []) is { } builtIn
-                ? builtIn
+            : ReferenceEquals(options.Codec, AvroCodec.Null) && AvroFileReader<AvroValue>.FindCodec(header.CodecName, header.Codecs) is { } known
+                ? known
                 : throw new AvroException($"The file is compressed with the '{header.CodecName}' codec, not the writer's '{options.Codec.Name}'; set AvroFileWriterOptions.Codec to the file's codec.");
 
         // Every whole file ends with its sync marker, after the header or the last block. A file cut off mid-block
@@ -204,5 +300,5 @@ public static partial class AvroFileWriter
         return new AvroFileWriter<T>(stream, schema, write, options, codec, header.Sync);
     }
 
-    private sealed record AppendHeader(AvroSchema Schema, string CodecName, byte[] Sync);
+    private sealed record AppendHeader(AvroSchema Schema, string CodecName, byte[] Sync, IReadOnlyList<AvroCodec> Codecs);
 }

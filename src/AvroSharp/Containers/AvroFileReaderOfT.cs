@@ -142,36 +142,72 @@ public sealed partial class AvroFileReader<T> : IDisposable, IAsyncDisposable
     public bool TryReadBlock([NotNullWhen(true)] out AvroFileBlock? block)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_objectsLeft > 0)
-        {
-            throw new InvalidOperationException("Objects of the current block are still unread; a block is read whole, from its start.");
-        }
-
+        ThrowIfInsideBlock();
         while (ReadRawBlock(out var count, out var size))
         {
-            ConsumeSyncMarker();
-
-            // As TryRead checks a block: no objects means no data, and, where the stored data is the objects (the null
-            // codec), the count must fit in it.
-            if (count == 0 && size != 0)
+            if (TakeStoredBlock(count, size) is { } stored)
             {
-                throw new AvroDataException($"A block declares no objects but holds {size} bytes.");
-            }
-
-            if (ReferenceEquals(_codec, AvroCodec.Null))
-            {
-                CheckObjectCount(count, size);
-            }
-
-            if (count > 0)
-            {
-                block = new AvroFileBlock(WriterSchema, _codec, count, _raw.AsSpan(0, size).ToArray());
+                block = stored;
                 return true;
             }
         }
 
         block = null;
         return false;
+    }
+
+    /// <summary>
+    /// Reads the next block as stored, as <see cref="TryReadBlock"/> does, reading it from the stream asynchronously.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels reading.</param>
+    /// <returns>The block, or <see langword="null"/> at the end of the file.</returns>
+    /// <exception cref="InvalidOperationException">Objects of the current block are still unread.</exception>
+    /// <exception cref="AvroDataException">A block is malformed or truncated.</exception>
+    public async ValueTask<AvroFileBlock?> TryReadBlockAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfInsideBlock();
+        while (true)
+        {
+            var (read, count, size) = await ReadRawBlockAsync(cancellationToken).ConfigureAwait(false);
+            if (!read)
+            {
+                return null;
+            }
+
+            if (TakeStoredBlock(count, size) is { } block)
+            {
+                return block;
+            }
+        }
+    }
+
+    private void ThrowIfInsideBlock()
+    {
+        if (_objectsLeft > 0)
+        {
+            throw new InvalidOperationException("Objects of the current block are still unread; a block is read whole, from its start.");
+        }
+    }
+
+    // Checks a block read by ReadRawBlock and copies it out as stored; null for a block of no objects, which is skipped.
+    private AvroFileBlock? TakeStoredBlock(long count, int size)
+    {
+        ConsumeSyncMarker();
+
+        // As TryRead checks a block: no objects means no data, and, where the stored data is the objects (the null
+        // codec), the count must fit in it.
+        if (count == 0 && size != 0)
+        {
+            throw new AvroDataException($"A block declares no objects but holds {size} bytes.");
+        }
+
+        if (ReferenceEquals(_codec, AvroCodec.Null))
+        {
+            CheckObjectCount(count, size);
+        }
+
+        return count > 0 ? new AvroFileBlock(WriterSchema, _codec, count, _raw.AsSpan(0, size).ToArray()) : null;
     }
 
     /// <summary>Reads the remaining objects.</summary>

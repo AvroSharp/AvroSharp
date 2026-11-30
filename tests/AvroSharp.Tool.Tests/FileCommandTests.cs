@@ -258,6 +258,97 @@ public class FileCommandTests
     }
 
     [Test]
+    public async Task FromJson_ReadsAPipe_ValuesSplitAcrossReads()
+    {
+        // Larger than the 64 KiB the text is first read in, a few bytes a read, after a byte order mark, pretty-printed.
+        using var tool = new ToolRunner();
+        var schema = tool.Write("item.avsc", """{"type":"record","name":"Item","fields":[{"name":"name","type":"string"},{"name":"n","type":"long"}]}""");
+        var json = new StringBuilder("\ufeff");
+        for (var i = 0; i < 3000; i++)
+        {
+            json.Append("{\n  \"name\": \"").Append('x', i % 97).Append("\",\n  \"n\": ").Append(i).Append("\n}\n");
+        }
+
+        var (result, file) = ToolRunner.RunWithPipe(Encoding.UTF8.GetBytes(json.ToString()), 7, "file", "fromjson", "-", "--schema", schema, "-o", "-");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        using var reader = AvroFileReader.OpenGeneric(new MemoryStream(file));
+        var values = reader.ReadAll().ToList();
+        await Assert.That(values.Count).IsEqualTo(3000);
+        await Assert.That(values[2999].AsRecord()["n"].AsInt64()).IsEqualTo(2999);
+        await Assert.That(values[2999].AsRecord()["name"].AsString()).IsEqualTo(new string('x', 2999 % 97));
+    }
+
+    [Test]
+    public async Task FromJson_NamesAValueTheTextEndsInside()
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("string.avsc", "\"string\"");
+
+        var (result, _) = ToolRunner.RunWithPipe(Encoding.UTF8.GetBytes("\"one\" \"two\" \"thr"), 3, "file", "fromjson", "-", "--schema", schema, "-o", "-");
+
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.Error).Contains("Value 3");
+    }
+
+    [Test]
+    public async Task Repair_ReadsAPipe()
+    {
+        using var tool = new ToolRunner();
+        var original = tool.CopyTestData("java-avro/many-deflate.avro");
+        var data = File.ReadAllBytes(original);
+        for (var i = data.Length / 2; i < (data.Length / 2) + 40; i++)
+        {
+            data[i] ^= 0x5A;
+        }
+
+        var damaged = tool.PathOf("damaged.avro");
+        File.WriteAllBytes(damaged, data);
+        var output = tool.PathOf("repaired.avro");
+
+        var (result, _) = ToolRunner.RunWithPipe(data, 1000, "file", "repair", "-", "-o", output);
+        var fromFile = ToolRunner.Run("file", "repair", damaged, "-o", tool.PathOf("from-file.avro"));
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Error).IsEqualTo(fromFile.Error);
+        await Assert.That(result.Error).Contains("skipped 1 damaged region");
+        await Assert.That(ReadAll(output)).IsEquivalentTo(ReadAll(tool.PathOf("from-file.avro")), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Repair_OfAFileOfManyBlocks_ReadAFewKilobytesAtATime_SkipsOnlyTheDamagedBlock()
+    {
+        // Blocks of about 1 KiB, 300 KiB in all, read 4 KiB a read: damage and sync markers cross reads.
+        using var tool = new ToolRunner();
+        var schema = AvroSharp.Schemas.AvroSchema.Parse("""{"type":"record","name":"Row","fields":[{"name":"id","type":"long"},{"name":"text","type":"string"}]}""");
+        var file = new MemoryStream();
+        using (var writer = AvroFileWriter.CreateGeneric(file, schema, new AvroFileWriterOptions { SyncInterval = 1024, LeaveOpen = true }))
+        {
+            for (var i = 0L; i < 10_000; i++)
+            {
+                writer.Write(AvroValue.FromRecord(new GenericRecord((AvroSharp.Schemas.RecordSchema)schema) { ["id"] = i, ["text"] = "row " + i.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
+            }
+        }
+
+        var data = file.ToArray();
+        var counts = BlockCounts(data);
+        for (var i = data.Length / 2; i < (data.Length / 2) + 8; i++)
+        {
+            data[i] ^= 0xFF;
+        }
+
+        var output = tool.PathOf("repaired.avro");
+        var (result, _) = ToolRunner.RunWithPipe(data, 4096, "file", "repair", "-", "-o", output);
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.Error).Contains("skipped 1 damaged region");
+        var ids = ReadAll(output).Select(v => v.AsRecord()["id"].AsInt64()).ToList();
+        await Assert.That(counts).Contains(10_000 - ids.Count);
+        var missing = Enumerable.Range(0, 10_000).Select(i => (long)i).Except(ids).ToList();
+        await Assert.That(missing[^1] - missing[0] + 1).IsEqualTo(missing.Count);
+    }
+
+    [Test]
     public async Task AMissingFile_IsAnError()
     {
         using var tool = new ToolRunner();
@@ -324,6 +415,18 @@ public class FileCommandTests
 
         await Assert.That(result.ExitCode).IsEqualTo(0);
         await Assert.That(ReadAll(tool.PathOf("out.avro")).Count).IsEqualTo(10);
+    }
+
+    private static List<long> BlockCounts(byte[] data)
+    {
+        using var reader = AvroFileReader.OpenGeneric(new MemoryStream(data));
+        var counts = new List<long>();
+        while (reader.TryReadBlock(out var block))
+        {
+            counts.Add(block.Count);
+        }
+
+        return counts;
     }
 
     private static List<AvroValue> ReadAll(string path)

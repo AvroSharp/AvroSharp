@@ -75,4 +75,14 @@ public sealed class AvroFileReaderOptions
 
     /// <summary>Gets whether disposing the reader leaves the stream open. The default is <see langword="false"/>.</summary>
     public bool LeaveOpen { get; init; }
+
+    // These options with LeaveOpen set, for a reader that borrows a stream (AvroFile.Concat, appending).
+    internal AvroFileReaderOptions LeavingOpen() => new()
+    {
+        Codecs = Codecs,
+        MaxBlockLength = MaxBlockLength,
+        MaxSchemaLength = MaxSchemaLength,
+        MaxZeroSizeValuesPerBlock = MaxZeroSizeValuesPerBlock,
+        LeaveOpen = true,
+    };
 }
