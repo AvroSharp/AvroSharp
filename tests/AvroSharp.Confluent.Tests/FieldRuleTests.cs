@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 using System.Text;
 using System.Threading.Tasks;
 using AvroSharp.Generic;
@@ -110,27 +111,77 @@ public class FieldRuleTests
         await Assert.That(async () => await serializer.SerializeAsync(new Customer { Name = "Ada", Level = -1 }, Value(topic))).ThrowsException();
     }
 
-    /// <summary>A null tagged field is not given to the rule, as in Confluent's serde, where size(value) of null would fail.</summary>
     [Test]
-    public async Task CelField_SkipsNullFields_AsConfluentDoes()
+    public async Task CelField_ConditionOnANullField_AsConfluentDoes()
+    {
+        // Before Confluent 2.16.0 a null field skipped the rule, so size(value) passed; from 2.16.0 the rule sees null and
+        // fails. Either way, as Confluent's own serde does on the same version.
+        var notEmpty = new Rule("not-empty", RuleKind.Condition, RuleMode.Write, "CEL_FIELD", Pii(), null, "size(value) > 0", null, null, false);
+        var (ours, theirs) = await SerializeNullOwner(notEmpty);
+
+        await Assert.That(ours.Error is null).IsEqualTo(!NullsReachRules);
+        await Assert.That(theirs.Error is null).IsEqualTo(!NullsReachRules);
+        if (!NullsReachRules)
+        {
+            await Assert.That(ours.Bytes).IsEquivalentTo(theirs.Bytes!, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        }
+    }
+
+    [Test]
+    public async Task CelField_ConditionGuardingNull_PassesANullField()
+    {
+        var guarded = new Rule("not-empty", RuleKind.Condition, RuleMode.Write, "CEL_FIELD", Pii(), null, "typeName != 'NULL' ; size(value) > 0", null, null, false);
+        var (ours, theirs) = await SerializeNullOwner(guarded);
+
+        await Assert.That(ours.Error).IsNull();
+        await Assert.That(ours.Bytes).IsEquivalentTo(theirs.Bytes!, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task CelField_TransformOfANullField_WritesItsResult_AsConfluentDoes()
+    {
+        // From 2.16.0 the result is written into the union, in the branch that takes it. CEL types a null value as null,
+        // so the rule tells a null field by its typeName.
+        var named = new Rule("named", RuleKind.Transform, RuleMode.Write, "CEL_FIELD", Pii(), null, "typeName == 'NULL' ; 'nobody'", null, null, false);
+        var (ours, theirs) = await SerializeNullOwner(named);
+
+        await Assert.That(ours.Error).IsNull();
+        await Assert.That(ours.Bytes).IsEquivalentTo(theirs.Bytes!, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ours.Bytes!.Length > 6).IsEqualTo(NullsReachRules);
+    }
+
+    // Whether this Confluent version gives a null field to field rules (2.16.0 and later).
+    private static bool NullsReachRules => typeof(RuleContext).Assembly.GetName().Version >= new Version(2, 16);
+
+    private static HashSet<string> Pii() => new(StringComparer.Ordinal) { "PII" };
+
+    // Serializes an Account whose owner is null with AvroSharp's generic serializer and Confluent's, under the rule.
+    private static async Task<((byte[]? Bytes, Exception? Error) Ours, (byte[]? Bytes, Exception? Error) Theirs)> SerializeNullOwner(Rule rule)
     {
         const string Owned = """{"type":"record","name":"Account","namespace":"test.native","fields":[{"name":"owner","type":["null","string"],"confluent:tags":["PII"]}]}""";
         using var cel = new CelFieldExecutor();
         using var registry = new InMemorySchemaRegistry();
         var topic = Topic();
-        var notEmpty = new Rule("not-empty", RuleKind.Condition, RuleMode.Write, "CEL_FIELD", new HashSet<string>(StringComparer.Ordinal) { "PII" }, null, "size(value) > 0", null, null, false);
-        await Register(registry, topic, Owned, new RuleSet([], [notEmpty], []));
+        await Register(registry, topic, Owned, new RuleSet([], [rule], []));
         var schema = (RecordSchema)AvroSchema.Parse(Owned);
-
-        var serializer = AvroSharpGeneric.CreateSerializer(registry, schema, Latest(), Rules(cel));
-        var withNull = await serializer.SerializeAsync(AvroValue.FromRecord(new GenericRecord(schema) { ["owner"] = AvroValue.Null }), Value(topic));
-        var apacheSchema = (Avro.RecordSchema)Avro.Schema.Parse(Owned);
-        var record = new ApacheGenericRecord(apacheSchema);
+        var record = new ApacheGenericRecord((Avro.RecordSchema)Avro.Schema.Parse(Owned));
         record.Add("owner", null);
-        var theirs = await new AvroSerializer<ApacheGenericRecord>(registry, ConfluentLatest(), Rules(cel)).SerializeAsync(record, Value(topic));
 
-        await Assert.That(withNull).IsEquivalentTo(theirs, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(async () => await serializer.SerializeAsync(AvroValue.FromRecord(new GenericRecord(schema) { ["owner"] = string.Empty }), Value(topic))).ThrowsException();
+        var ours = await Outcome(() => AvroSharpGeneric.CreateSerializer(registry, schema, Latest(), Rules(cel)).SerializeAsync(AvroValue.FromRecord(new GenericRecord(schema) { ["owner"] = AvroValue.Null }), Value(topic)));
+        var theirs = await Outcome(async () => await new AvroSerializer<ApacheGenericRecord>(registry, ConfluentLatest(), Rules(cel)).SerializeAsync(record, Value(topic)));
+        return (ours, theirs);
+    }
+
+    private static async Task<(byte[]? Bytes, Exception? Error)> Outcome(Func<Task<byte[]?>> serialize)
+    {
+        try
+        {
+            return (await serialize(), null);
+        }
+        catch (SerializationException e)
+        {
+            return (null, e);
+        }
     }
 
     [Test]
