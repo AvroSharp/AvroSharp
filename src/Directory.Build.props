@@ -7,8 +7,8 @@
     <TargetFrameworks>$(LibraryTargetFrameworks)</TargetFrameworks>
     <IsPackable>true</IsPackable>
     <EnablePackageValidation>true</EnablePackageValidation>
-    <!-- Each package is compared with its 1.0.0 release on nuget.org: a break fails the pack, and waits for 2.0. -->
-    <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
+    <!-- Each package is compared with its 1.2.0 release on nuget.org: a break fails the pack, and waits for 2.0. -->
+    <PackageValidationBaselineVersion>1.2.0</PackageValidationBaselineVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
@@ -17,12 +17,6 @@
     <!-- Mark polyfill types [Embedded] so they never leak into, or clash with, consumers' own polyfills. -->
     <PolyUseEmbeddedAttribute>true</PolyUseEmbeddedAttribute>
   </PropertyGroup>
-
-  <!-- 1.0.0 shipped net9.0, which net11.0 replaced (#222); .NET 9 now gets the net8.0 build. The two have the same
-       AvroSharp API, and differ only in the polyfills embedded in each, which validation would report as breaks. -->
-  <ItemGroup>
-    <PackageValidationBaselineFrameworkToIgnore Include="net9.0" />
-  </ItemGroup>
 
   <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">
     <IsAotCompatible>true</IsAotCompatible>
