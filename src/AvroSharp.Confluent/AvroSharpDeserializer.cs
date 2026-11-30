@@ -35,14 +35,16 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
     private readonly bool _failOnTrailingData;
     private readonly bool _strict;
 
-    // The writer schema and reader of each schema ID, once known, when reading it depends on nothing else (no latest
-    // schema, and no rules): the synchronous path reads with them.
-    private readonly ConcurrentDictionary<(int? Id, Guid? Guid), (AvroSchema Writer, AvroReadFunc<T> Read)> _known = new();
+    // The writer schema and reader of each topic, component and schema ID, once known, when reading it depends on
+    // nothing else (no latest schema, and no rules): the synchronous path reads with them. The topic is part of the key
+    // because a schema ID is unique only within a schema context, and the topic's subject, which names the context, is
+    // not looked up on this path (#255).
+    private readonly ConcurrentDictionary<(string? Topic, bool IsKey, int? Id, Guid? Guid), (AvroSchema Writer, AvroReadFunc<T> Read)> _known = new();
 
-    // The writer schema of each subject and schema ID, and the pairs of writer schema ID and latest schema ID without
-    // migrations between them, for the messages that can't take the path above.
+    // The writer schema of each subject and schema ID, and the migrations between each writer schema ID and latest
+    // schema ID of a subject, for the messages that can't take the path above.
     private readonly ConcurrentDictionary<(string? Subject, int? Id, Guid? Guid), (ConfluentSchema Json, AvroSchema Parsed)> _writers = new();
-    private readonly ConcurrentDictionary<(int? Id, Guid? Guid, int Latest), IList<Migration>> _migrations = new();
+    private readonly ConcurrentDictionary<(string Subject, int? Id, Guid? Guid, int Latest), IList<Migration>> _migrations = new();
 
     // For field rules: the type's schema resolved to each rules' schema.
     private readonly ConditionalWeakTable<AvroSchema, GenericDatumReader> _resolvers = new();
@@ -154,7 +156,7 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
             // Once the schema ID's reader is known, the message is read without the async state machine.
             var id = new SchemaId(SchemaType.Avro);
             var payload = schemaIdDecoder.Decode(data, context, ref id);
-            if (_known.TryGetValue((id.Id, id.Guid), out var known))
+            if (_known.TryGetValue((context.Topic, context.Component == MessageComponentType.Key, id.Id, id.Guid), out var known))
             {
                 var value = Read(known.Read, known.Writer, payload);
                 if (start != 0)
@@ -229,7 +231,7 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
         }
         else if (latest is null && !useLatestVersion && useLatestWithMetadata is null && writerJson.RuleSet?.EncodingRules is not { Count: > 0 })
         {
-            _known.TryAdd((id.Id, id.Guid), (writerSchema, read));
+            _known.TryAdd((context.Topic, isKey, id.Id, id.Guid), (writerSchema, read));
         }
 
         return value;
@@ -256,7 +258,7 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
             var message = data.ToArray();
             var id = new SchemaId(SchemaType.Avro);
             var payload = schemaIdDecoder.Decode(message, context, ref id);
-            var value = _known.TryGetValue((id.Id, id.Guid), out var known)
+            var value = _known.TryGetValue((context.Topic, context.Component == MessageComponentType.Key, id.Id, id.Guid), out var known)
                 ? Read(known.Read, known.Writer, payload)
                 : DeserializeSlowAsync(payload, id, context).GetAwaiter().GetResult();
             if (start != 0)
@@ -285,7 +287,7 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
     // schema: Confluent's lookup fetches the writer's version, and every version in between, from the registry.
     private async Task<IList<Migration>> MigrationsAsync(string subject, ConfluentSchema writerJson, RegisteredSchema latest, SchemaId id)
     {
-        var key = (id.Id, id.Guid, latest.Id);
+        var key = (subject, id.Id, id.Guid, latest.Id);
         if (_migrations.TryGetValue(key, out var known))
         {
             return known;
