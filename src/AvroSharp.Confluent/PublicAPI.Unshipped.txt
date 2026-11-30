@@ -1,1 +1,5 @@
 #nullable enable
+AvroSharp.Confluent.AvroSharpDeserializerConfig.CustomSubjectNameStrategy.get -> Confluent.SchemaRegistry.AsyncSubjectNameStrategyDelegate?
+AvroSharp.Confluent.AvroSharpDeserializerConfig.CustomSubjectNameStrategy.set -> void
+AvroSharp.Confluent.AvroSharpSerializerConfig.CustomSubjectNameStrategy.get -> Confluent.SchemaRegistry.AsyncSubjectNameStrategyDelegate?
+AvroSharp.Confluent.AvroSharpSerializerConfig.CustomSubjectNameStrategy.set -> void

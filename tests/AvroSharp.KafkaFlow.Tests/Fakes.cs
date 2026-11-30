@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Confluent.SchemaRegistry;
 using KafkaFlow;
 using KafkaFlow.Configuration;
@@ -64,14 +66,19 @@ internal sealed class ProducerMiddlewares : IProducerMiddlewareConfigurationBuil
         where T : class, IMessageMiddleware => throw new NotSupportedException();
 }
 
-/// <summary>A consumed message, for the type resolver, which reads only its value.</summary>
-internal sealed class ConsumedMessage(byte[] value) : IMessageContext
+/// <summary>A consumed message: its value, and the topic, which the deserializer middleware reads from the consumer context.</summary>
+internal sealed class ConsumedMessage(object? value, string topic = "t", object? key = null) : IMessageContext
 {
-    public Message Message { get; } = new(null!, value);
+    public ConsumedMessage(byte[] value)
+        : this((object)value)
+    {
+    }
+
+    public Message Message { get; } = new(key!, value!);
 
     public IMessageHeaders Headers { get; } = new MessageHeaders();
 
-    public IConsumerContext ConsumerContext => throw new NotSupportedException();
+    public IConsumerContext ConsumerContext { get; } = TopicContext.For(topic);
 
     public IProducerContext ProducerContext => throw new NotSupportedException();
 
@@ -81,5 +88,26 @@ internal sealed class ConsumedMessage(byte[] value) : IMessageContext
 
     public IDictionary<string, object> Items { get; } = new Dictionary<string, object>(StringComparer.Ordinal);
 
-    public IMessageContext SetMessage(object key, object value) => throw new NotSupportedException();
+    public IMessageContext SetMessage(object key, object value) => new ConsumedMessage(value, topic, key);
+}
+
+/// <summary>
+/// A consumer context with only its topic. A proxy rather than a class, since KafkaFlow 4.2 added members (with types
+/// 4.0 doesn't have) to the interface, and the tests also build against 4.0.
+/// </summary>
+[SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "DispatchProxy.Create instantiates it.")]
+[SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "DispatchProxy derives the proxy from it.")]
+internal class TopicContext : DispatchProxy
+{
+    private string _topic = string.Empty;
+
+    public static IConsumerContext For(string topic)
+    {
+        var context = DispatchProxy.Create<IConsumerContext, TopicContext>();
+        ((TopicContext)(object)context)._topic = topic;
+        return context;
+    }
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+        string.Equals(targetMethod?.Name, "get_Topic", StringComparison.Ordinal) ? _topic : throw new NotSupportedException(targetMethod?.Name);
 }

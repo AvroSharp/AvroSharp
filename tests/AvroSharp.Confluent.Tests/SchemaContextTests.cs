@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using AvroSharp.Generic;
+using AvroSharp.Schemas;
 using AvroSharp.Serialization;
 using Confluent.Kafka;
 using Confluent.SchemaRegistry;
@@ -56,6 +58,45 @@ public class SchemaContextTests
         var alone = await new AvroSharpSerializer<Order>(registry, Latest) { CustomSubjectNameStrategy = strategy }.SerializeAsync(NewOrder(), Value(older));
 
         await Assert.That(olderBytes).IsEquivalentTo(alone!, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task GenericSerdes_TakeTheStrategyFromTheirConfiguration()
+    {
+        // #262: the generic serdes are created by AvroSharpGeneric, so the strategy comes with the configuration.
+        var (registry, current, older, strategy) = await TwoContexts();
+        using var _ = registry;
+        var orderSchema = (RecordSchema)AvroTypes.Get<Order>().Schema;
+        var olderSchema = (RecordSchema)AvroSchema.Parse(OrderV1);
+        var latest = new AvroSharpSerializerConfig { UseLatestVersion = true, AutoRegisterSchemas = false, CustomSubjectNameStrategy = strategy };
+        var olderValue = GenericDatumReader.Create(orderSchema, olderSchema).Read(NewOrder().ToAvroBytes());
+
+        var bySchema = await AvroSharpGeneric.CreateSerializer(registry, olderSchema, latest).SerializeAsync(olderValue, Value(older));
+        var byRecord = await AvroSharpGeneric.CreateSerializer(registry, latest).SerializeAsync(olderValue, Value(older));
+        var typed = await new AvroSharpSerializer<Order>(registry, Latest) { CustomSubjectNameStrategy = strategy }.SerializeAsync(NewOrder(), Value(older));
+        await Assert.That(bySchema).IsEquivalentTo(typed!, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(byRecord).IsEquivalentTo(typed!, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+        var deserializer = AvroSharpGeneric.CreateDeserializer(registry, config: new AvroSharpDeserializerConfig { CustomSubjectNameStrategy = strategy });
+        var currentBytes = await new AvroSharpSerializer<Order>(registry, Latest) { CustomSubjectNameStrategy = strategy }.SerializeAsync(NewOrder(), Value(current));
+        var readCurrent = await deserializer.DeserializeAsync(currentBytes, isNull: false, Value(current));
+        var readOlder = deserializer.Deserialize(typed, isNull: false, Value(older));
+        await Assert.That(readCurrent.AsRecord().Schema.Fields.Count).IsEqualTo(orderSchema.Fields.Count);
+        await Assert.That(readOlder.AsRecord().Schema.Fields.Count).IsEqualTo(olderSchema.Fields.Count);
+        await Assert.That(readOlder.AsRecord()["customer"].AsString()).IsEqualTo("Ada");
+    }
+
+    [Test]
+    public async Task TheSerdesOwnStrategy_TakesPrecedenceOverTheConfigurations()
+    {
+        using var registry = new InMemorySchemaRegistry();
+        var topic = Topic();
+        var config = new AvroSharpSerializerConfig { CustomSubjectNameStrategy = (_, _) => Task.FromResult("from-config") };
+        await new AvroSharpSerializer<Order>(registry, config).SerializeAsync(NewOrder(), Value(topic));
+        await new AvroSharpSerializer<Order>(registry, config) { CustomSubjectNameStrategy = (_, _) => Task.FromResult("from-serializer") }.SerializeAsync(NewOrder(), Value(topic));
+
+        await Assert.That(await registry.GetAllSubjectsAsync()).Contains("from-config");
+        await Assert.That(await registry.GetAllSubjectsAsync()).Contains("from-serializer");
     }
 
     // Two topics whose subjects are in contexts of their own, each with one schema, so both have the ID 1: Order's own
