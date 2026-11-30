@@ -63,6 +63,7 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
         // As Karapace's own compose file (container/compose.yml) starts the registry, without TLS and telemetry.
         _karapace = new ContainerBuilder("ghcr.io/aiven-open/karapace:6.2.4")
             .WithNetwork(_network)
+            .WithNetworkAliases("karapace")
             .WithEntrypoint("python3", "-m", "karapace")
             .WithEnvironment("KARAPACE_KARAPACE_REGISTRY", "true")
             .WithEnvironment("KARAPACE_ADVERTISED_HOSTNAME", "karapace")
@@ -83,6 +84,28 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
         await _network.CreateAsync().ConfigureAwait(false);
         await _kafka.StartAsync().ConfigureAwait(false);
         await _karapace.StartAsync().ConfigureAwait(false);
+        await UntilPrimaryAsync().ConfigureAwait(false);
+    }
+
+    // Karapace answers reads before it has elected itself primary, and until then a registration fails with 50003
+    // ("Error while forwarding the request to the master"), so the tests start once one succeeds.
+    private async Task UntilPrimaryAsync()
+    {
+        var deadline = DateTime.UtcNow.AddMinutes(2);
+        while (true)
+        {
+            try
+            {
+                // A new client each time, so no failed result is cached.
+                using var registry = Registry();
+                await registry.RegisterSchemaAsync("ready-value", new Schema("\"string\"", SchemaType.Avro)).ConfigureAwait(false);
+                return;
+            }
+            catch (SchemaRegistryException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()
