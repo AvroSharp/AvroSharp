@@ -191,6 +191,10 @@ Chr.Avro.Confluent maps your classes to schemas by reflection when the serialize
 - **Configuration keys.** A key the serializer doesn't know is an error, as in Confluent's serializers, so a misspelled key isn't ignored. Keys under `rules.` and `subject.name.strategy.` are passed through to Confluent's code.
 - **The `None` subject name strategy isn't supported,** with or without `use.schema.id`: Confluent's client needs a subject to look a schema ID up in, and Confluent's serializer fails the same way. The serializer says so.
 - **The `Record` and `TopicRecord` strategies** name the subject after a record schema, as Confluent's .NET and Java serializers do. Any other schema, such as a primitive, has no record name, and serializing it fails with an error that says so.
+- **Other registries.** CI tests the serializers against Redpanda, Karapace and Apicurio Registry's Confluent-compatible API (`/apis/ccompat/v7`), with the default settings:
+  - **The default subject name strategy, `Associated`,** works on all three. None of them has a topic association, so it falls back to `Topic`, as on Confluent's registry.
+  - **Redpanda and Apicurio** take the schema that Confluent's serializer registers (Apache.Avro's JSON) and the one AvroSharp registers as the same schema: one version, and the same bytes.
+  - **Karapace** keeps the two as two versions of the subject, with two IDs, because the JSON differs in where it writes nested names' namespaces and fields' defaults. Each serializer's messages still read with either deserializer. `normalize.schemas` doesn't change that on Karapace. For one ID when both serializers write a topic, register the schema once and have the producers write the latest version: `UseLatestVersion = true` and `AutoRegisterSchemas = false`.
 
 ## Metrics and tracing
 

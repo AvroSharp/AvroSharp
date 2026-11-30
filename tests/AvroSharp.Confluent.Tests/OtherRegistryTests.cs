@@ -25,7 +25,7 @@ public class KarapaceTests(KarapaceFixture karapace)
     public Task Defaults_RegisterUnderTheTopicsSubject_AsTwoVersionsOfOneSchema() => OtherRegistryChecks.Defaults(karapace.Registry(), sameId: false);
 
     [Test]
-    public Task NormalizedSchemas_ShareOneId() => OtherRegistryChecks.Normalized(karapace.Registry());
+    public Task LatestVersion_ShareOneId() => OtherRegistryChecks.LatestVersion(karapace.Registry());
 
     [Test]
     public Task OlderWriter_ReadsAsTheCurrentType() => OtherRegistryChecks.OlderWriter(karapace.Registry());
@@ -47,7 +47,7 @@ public class ApicurioTests(ApicurioFixture apicurio)
     public Task Defaults_RegisterUnderTheTopicsSubject_AsConfluentsSerializer() => OtherRegistryChecks.Defaults(apicurio.Registry(), sameId: true);
 
     [Test]
-    public Task NormalizedSchemas_ShareOneId() => OtherRegistryChecks.Normalized(apicurio.Registry());
+    public Task LatestVersion_ShareOneId() => OtherRegistryChecks.LatestVersion(apicurio.Registry());
 
     [Test]
     public Task OlderWriter_ReadsAsTheCurrentType() => OtherRegistryChecks.OlderWriter(apicurio.Registry());
@@ -76,14 +76,16 @@ internal static class OtherRegistryChecks
         await ConfluentInteropTests.AssertIsNewOrder(await new AvroDeserializer<Order>(registry).DeserializeAsync(ours!, isNull: false, Value(topic)));
     }
 
-    // normalize.schemas on both serializers: the registry normalizes each before it compares them.
-    public static async Task Normalized(CachedSchemaRegistryClient registry)
+    // The schema registered once, and both serializers writing with the subject's latest version without registering:
+    // one ID on any registry, whatever JSON each would have registered. (normalize.schemas doesn't do it on Karapace.)
+    public static async Task LatestVersion(CachedSchemaRegistryClient registry)
     {
         using var _ = registry;
         var topic = Topic();
+        await new AvroSharpSerializer<Order>(registry).SerializeAsync(NewOrder(), Value(topic));
 
-        var theirs = await new AvroSerializer<Order>(registry, new AvroSerializerConfig { NormalizeSchemas = true }).SerializeAsync(NewOrder(), Value(topic));
-        var ours = await new AvroSharpSerializer<Order>(registry, new AvroSharpSerializerConfig { NormalizeSchemas = true }).SerializeAsync(NewOrder(), Value(topic));
+        var theirs = await new AvroSerializer<Order>(registry, new AvroSerializerConfig { UseLatestVersion = true, AutoRegisterSchemas = false }).SerializeAsync(NewOrder(), Value(topic));
+        var ours = await new AvroSharpSerializer<Order>(registry, new AvroSharpSerializerConfig { UseLatestVersion = true, AutoRegisterSchemas = false }).SerializeAsync(NewOrder(), Value(topic));
 
         await Assert.That(ours).IsEquivalentTo(theirs, CollectionOrdering.Matching);
         await Assert.That(await registry.GetSubjectVersionsAsync(topic + "-value")).Count().IsEqualTo(1);
