@@ -9,7 +9,7 @@
     <!-- The Confluent benchmarks compare with Chr.Avro.Confluent (archived), which needs [2.14.0, 2.15.0). The path also
          matches the project BenchmarkDotNet generates for them, under artifacts/bin/AvroSharp.Confluent.Benchmarks. -->
     <ConfluentVersion Condition="'$(ConfluentVersion)' == '' And $(MSBuildProjectDirectory.Contains('AvroSharp.Confluent.Benchmarks'))">2.14.0</ConfluentVersion>
-    <ConfluentVersion Condition="'$(ConfluentVersion)' == ''">2.15.1</ConfluentVersion>
+    <ConfluentVersion Condition="'$(ConfluentVersion)' == ''">2.16.0</ConfluentVersion>
     <!-- The versions the tests use of the add-ons' other dependencies, so CI can also test the lowest each package
          accepts: -p:KafkaFlowVersion=4.0.0 (with ConfluentVersion=2.14.0), -p:AzureSchemaRegistryVersion=1.2.0 and
          -p:AwsGlueVersion=4.0.0 (#215). -->

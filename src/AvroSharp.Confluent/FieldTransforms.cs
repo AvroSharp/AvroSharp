@@ -49,11 +49,35 @@ internal static class FieldTransforms
     public static byte[] Encode(AvroSchema schema, in AvroValue value) =>
         Writers.GetValue(schema, s => GenericDatumWriter.Create(s)).WriteToArray(value);
 
+    // Confluent.SchemaRegistry 2.16.0 added an optional parameter to RuleContext.EnterField, which removed the overload
+    // this assembly compiles against ([2.14.0, 3.0.0) builds against 2.14.0), so the overload is picked at run time.
+    private static readonly Func<RuleContext, object, string, string, RuleContext.Type, ISet<string>, object?, RuleContext.FieldContext>? EnterFieldWithDescriptor =
+        typeof(RuleContext).GetMethod(
+            nameof(RuleContext.EnterField),
+            [typeof(object), typeof(string), typeof(string), typeof(RuleContext.Type), typeof(ISet<string>), typeof(object)]) is { } method
+            ? (Func<RuleContext, object, string, string, RuleContext.Type, ISet<string>, object?, RuleContext.FieldContext>)Delegate.CreateDelegate(
+                typeof(Func<RuleContext, object, string, string, RuleContext.Type, ISet<string>, object?, RuleContext.FieldContext>), method)
+            : null;
+
+    // From 2.16.0, which is also when EnterField changed, Confluent's AvroUtils.Transform gives a null value (the null
+    // branch of a union) to the rule, so that a CEL_FIELD rule can test value == null; before, it skipped it.
+    private static readonly bool NullsReachRules = EnterFieldWithDescriptor is not null;
+
+    // The field descriptor, an Apache.Avro schema in Confluent's walk, is left null: CEL rules here see a field's value
+    // in its Avro type (a timestamp as a long), so there's no logical type for the descriptor to restore.
+    private static RuleContext.FieldContext EnterField(RuleContext context, object message, string fullName, string name, RuleContext.Type type, ISet<string> tags) =>
+        EnterFieldWithDescriptor is { } enter ? enter(context, message, fullName, name, type, tags, null) : EnterFieldBefore216(context, message, fullName, name, type, tags);
+
+    // Not inlined: the JIT resolves the call when it compiles the method that holds it, which throws on 2.16.0.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static RuleContext.FieldContext EnterFieldBefore216(RuleContext context, object message, string fullName, string name, RuleContext.Type type, ISet<string> tags) =>
+        context.EnterField(message, fullName, name, type, tags);
+
     private static async Task<AvroValue> WalkAsync(RuleContext context, AvroSchema schema, AvroValue value, IFieldTransform transform)
     {
-        // A null value is left as it is, before any rule sees it, as Confluent's AvroUtils.Transform does: a CEL_FIELD
-        // rule never runs on a null field.
-        if (value.IsNull)
+        // A null value is left as it is, before any rule sees it, as Confluent's AvroUtils.Transform did before 2.16.0:
+        // a CEL_FIELD rule never ran on a null field. From 2.16.0 it reaches the rule, as a value of its union.
+        if (value.IsNull && !NullsReachRules)
         {
             return value;
         }
@@ -66,6 +90,15 @@ internal static class FieldTransforms
 
         switch (schema)
         {
+            case UnionSchema union when value.IsNull:
+                // The rule may give the field a value, of whichever branch takes it, as Confluent writes it back.
+                if (field is null || !Matches(context.Rule, field))
+                {
+                    return value;
+                }
+
+                field.Type = RuleContext.Type.Null;
+                return await LeafAsync(context, field, union, value, transform).ConfigureAwait(false);
             case UnionSchema union:
                 return Branch(union, value) is { } branch ? await WalkAsync(context, branch, value, transform).ConfigureAwait(false) : value;
             case ArraySchema array when value.Kind == AvroValueKind.Array:
@@ -89,7 +122,7 @@ internal static class FieldTransforms
                 for (var i = 0; i < record.Fields.Count; i++)
                 {
                     var f = record.Fields[i];
-                    using (context.EnterField(fields, record.FullName + "." + f.Name, f.Name, TypeOf(f.Schema), InlineTags(f)))
+                    using (EnterField(context, fields, record.FullName + "." + f.Name, f.Name, TypeOf(f.Schema), InlineTags(f)))
                     {
                         fields[i] = await WalkAsync(context, f.Schema, fields[i], transform).ConfigureAwait(false);
                     }
@@ -133,10 +166,14 @@ internal static class FieldTransforms
         _ => throw new InvalidOperationException($"A field rule's transform got a {value.Kind}, which only records, arrays and maps hold."),
     };
 
-    private static AvroValue FromClr(AvroSchema schema, object? result) => (schema, result) switch
+    private static AvroValue FromClr(AvroSchema schema, object? result) =>
+        TryFromClr(schema, result) ?? throw new InvalidOperationException($"A field rule's transform returned a {result!.GetType().Name}, which isn't a value of the field's schema {schema.CanonicalForm}.");
+
+    private static AvroValue? TryFromClr(AvroSchema schema, object? result) => (schema, result) switch
     {
         (_, null) => AvroValue.Null,
         (_, AvroValue value) => value,
+        (UnionSchema union, _) => union.Branches.Where(b => Takes(b, result)).Select(b => TryFromClr(b, result)).FirstOrDefault(v => v is not null),
         ({ Type: AvroSchemaType.String }, string s) => s,
         ({ Type: AvroSchemaType.Bytes }, byte[] b) => AvroValue.FromBytes(b),
         (FixedSchema fixedSchema, byte[] b) => AvroValue.FromFixed(new GenericFixed(fixedSchema, b)),
@@ -146,7 +183,17 @@ internal static class FieldTransforms
         ({ Type: AvroSchemaType.Long }, IConvertible n) => Convert.ToInt64(n, System.Globalization.CultureInfo.InvariantCulture),
         ({ Type: AvroSchemaType.Float }, IConvertible n) => Convert.ToSingle(n, System.Globalization.CultureInfo.InvariantCulture),
         ({ Type: AvroSchemaType.Double }, IConvertible n) => Convert.ToDouble(n, System.Globalization.CultureInfo.InvariantCulture),
-        _ => throw new InvalidOperationException($"A field rule's transform returned a {result.GetType().Name}, which isn't a value of the field's schema {schema.CanonicalForm}."),
+        _ => null,
+    };
+
+    // Whether a union's branch takes a transform's result, so that a string isn't read as a number.
+    private static bool Takes(AvroSchema branch, object result) => branch.Type switch
+    {
+        AvroSchemaType.String or AvroSchemaType.Enum => result is string,
+        AvroSchemaType.Bytes or AvroSchemaType.Fixed => result is byte[],
+        AvroSchemaType.Boolean => result is bool,
+        AvroSchemaType.Int or AvroSchemaType.Long or AvroSchemaType.Float or AvroSchemaType.Double => result is IConvertible and not (string or bool),
+        _ => false,
     };
 
     // The union branch a value is of: a named type by its full name, anything else by its type.
