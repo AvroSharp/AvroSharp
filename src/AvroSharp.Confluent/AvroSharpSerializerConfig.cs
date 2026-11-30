@@ -93,6 +93,15 @@ public sealed class AvroSharpSerializerConfig : SerdeConfig
         set => SetObject(PropertyNames.SubjectNameStrategy, value);
     }
 
+    /// <summary>
+    /// Gets or sets how subjects are named, as a function, for names that <see cref="SubjectNameStrategy"/> can't express,
+    /// such as a schema context (<c>:.billing:orders-value</c>) or a team's prefix. It replaces
+    /// <see cref="SubjectNameStrategy"/>. Every serializer created with this configuration uses it, the generic ones from
+    /// <see cref="AvroSharpGeneric"/> included; a serializer's own <c>CustomSubjectNameStrategy</c> takes precedence. It
+    /// isn't a configuration key, so it isn't copied with the keys into another configuration.
+    /// </summary>
+    public AsyncSubjectNameStrategyDelegate? CustomSubjectNameStrategy { get; set; }
+
     /// <summary>Gets or sets where the schema ID goes: the message prefix (the default) or a header (<c>avro.serializer.schema.id.strategy</c>).</summary>
     public SchemaIdSerializerStrategy? SchemaIdStrategy
     {

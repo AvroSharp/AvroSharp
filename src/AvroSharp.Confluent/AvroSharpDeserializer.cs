@@ -111,7 +111,7 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
 
             return _type.ReadFor(schema);
         };
-        subjectNameStrategy = (config?.SubjectNameStrategy ?? SubjectNameStrategy.Associated).ToAsyncDelegate(client, config);
+        subjectNameStrategy = config?.CustomSubjectNameStrategy ?? (config?.SubjectNameStrategy ?? SubjectNameStrategy.Associated).ToAsyncDelegate(client, config);
         if (config is null)
         {
             return;
@@ -339,8 +339,8 @@ public sealed class AvroSharpDeserializer<T> : AsyncDeserializer<T, AvroSchema>,
     }
 
     /// <summary>
-    /// Gets or sets how subjects are named, as a function (by default, the one of the configuration's
-    /// <c>subject.name.strategy</c>), for names that <see cref="global::Confluent.SchemaRegistry.SubjectNameStrategy"/>
+    /// Gets or sets how subjects are named, as a function (by default, the configuration's
+    /// <see cref="AvroSharpDeserializerConfig.CustomSubjectNameStrategy"/>, or the one of its <c>subject.name.strategy</c>), for names that <see cref="global::Confluent.SchemaRegistry.SubjectNameStrategy"/>
     /// can't express, such as a schema context (<c>:.context:orders-value</c>) or a team's prefix. It replaces the
     /// configuration's <c>subject.name.strategy</c>. It is asked when a topic's schema is first read, and on every message
     /// whose settings need the subject (<c>use.latest.version</c> and the others), so it should give the same subject
