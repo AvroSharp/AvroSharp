@@ -130,6 +130,8 @@ var serializer = new AvroSharpSerializer<Order>(registry)
 };
 ```
 
+A schema ID is unique only within its context, so one ID can name different schemas in different contexts. AvroSharp's serializers and deserializers keep the schemas they've looked up apart by topic and subject, so one instance can serve topics in several contexts. Confluent's `CachedSchemaRegistryClient` doesn't (as of 2.16.0): it caches a schema by its ID alone and returns that schema for the same ID in any context. If your topics' contexts reuse IDs, give each context its own registry client.
+
 To write with one version of a subject, whatever the topic, pin it. The registry is asked for the version's schema ID once:
 
 ```csharp

@@ -23,7 +23,7 @@ internal sealed class InMemorySchemaRegistry : ISchemaRegistryClient
 #endif
     private readonly List<RegisteredSchema> _byId = [];
     private readonly Dictionary<string, List<RegisteredSchema>> _bySubject = new(StringComparer.Ordinal);
-    private int _lastId;
+    private readonly Dictionary<string, int> _lastIds = new(StringComparer.Ordinal);
 
     /// <summary>The number of calls that registered a schema or looked one up, to check the serializers cache IDs.</summary>
     public int RegistrationCalls { get; private set; }
@@ -60,7 +60,10 @@ internal sealed class InMemorySchemaRegistry : ISchemaRegistryClient
                 return Task.FromResult(existing);
             }
 
-            var id = _byId.Find(s => SameSchema(s.SchemaString, schema.SchemaString))?.Id ?? ++_lastId;
+            // IDs are unique within a schema context (a subject ":.orders:topic-value" is in ".orders"), as on a registry.
+            var context = ContextOf(subject);
+            var id = _byId.Find(s => string.Equals(ContextOf(s.Subject), context, StringComparison.Ordinal) && SameSchema(s.SchemaString, schema.SchemaString))?.Id
+                ?? (_lastIds[context] = _lastIds.GetValueOrDefault(context) + 1);
             var registered = new RegisteredSchema(subject, versions.Count + 1, id, Guid.NewGuid().ToString(), schema.SchemaString, schema.SchemaType, schema.References ?? [])
             {
                 Metadata = schema.Metadata,
@@ -89,11 +92,20 @@ internal sealed class InMemorySchemaRegistry : ISchemaRegistryClient
         lock (_lock)
         {
             GetSchemaCalls++;
-            return Task.FromResult(ById(id).Schema);
+            return Task.FromResult(ById(DefaultContext, id).Schema);
         }
     }
 
-    public Task<Schema> GetSchemaBySubjectAndIdAsync(string subject, int id, string format = null!) => GetSchemaAsync(id, format);
+    // The ID in the subject's schema context, as the registry resolves it (Confluent's CachedSchemaRegistryClient caches
+    // the result by ID alone, across contexts; this registry doesn't cache).
+    public Task<Schema> GetSchemaBySubjectAndIdAsync(string subject, int id, string format = null!)
+    {
+        lock (_lock)
+        {
+            GetSchemaCalls++;
+            return Task.FromResult(ById(subject is null ? DefaultContext : ContextOf(subject), id).Schema);
+        }
+    }
 
     public Task<Schema> GetSchemaByGuidAsync(string guid, string format = null!)
     {
@@ -232,5 +244,11 @@ internal sealed class InMemorySchemaRegistry : ISchemaRegistryClient
         }
     }
 
-    private RegisteredSchema ById(int id) => _byId.Find(s => s.Id == id) ?? throw NotFound($"No schema has the ID {id}.");
+    private const string DefaultContext = ".";
+
+    private static string ContextOf(string subject) =>
+        subject.StartsWith(":.", StringComparison.Ordinal) && subject.IndexOf(':', 2) is var end and > 0 ? subject[1..end] : DefaultContext;
+
+    private RegisteredSchema ById(string context, int id) =>
+        _byId.Find(s => s.Id == id && string.Equals(ContextOf(s.Subject), context, StringComparison.Ordinal)) ?? throw NotFound($"No schema has the ID {id} in the context '{context}'.");
 }

@@ -42,7 +42,7 @@ public sealed class AvroSharpSerializer<T> : AsyncSerializer<T, AvroSchema>, ISe
     private readonly string? _recordName;
     private readonly bool _rawBytes;
     private readonly bool _strict;
-    private readonly ConcurrentDictionary<int, TargetWriter> _writesAs = new();
+    private readonly ConcurrentDictionary<(string Subject, int Id), TargetWriter> _writesAs = new();
     private readonly bool _latestStrict = true;
     private readonly bool _idStrict = true;
     private readonly string? _useSchemaGuid;
@@ -498,17 +498,19 @@ public sealed class AvroSharpSerializer<T> : AsyncSerializer<T, AvroSchema>, ISe
     // it is written in that schema. When the two encode alike (the same Parsing Canonical Form, and the same logical
     // types: SchemaEncoding), the type's own bytes are that schema's. Otherwise the value is written, read back as a
     // generic value of the target schema (resolved, as a reader of the type's data would), and written again, as
-    // Confluent's generic serializer and Java's serializers write with the target schema. Decided once per schema ID.
+    // Confluent's generic serializer and Java's serializers write with the target schema. Decided once per subject and
+    // schema ID.
     private async Task<TargetWriter> WritesAsAsync(RegisteredSchema target)
     {
-        if (_writesAs.TryGetValue(target.Id, out var known))
+        // By subject as well: a schema ID is unique only within a schema context, which the subject names (#255).
+        if (_writesAs.TryGetValue((target.Subject, target.Id), out var known))
         {
             return known;
         }
 
         var parsed = await GetParsedSchema(target).ConfigureAwait(false);
         var writer = SchemaEncoding.Same(parsed, _type.Schema) ? TargetWriter.Same : TargetWriterFor(target, parsed);
-        _writesAs.TryAdd(target.Id, writer);
+        _writesAs.TryAdd((target.Subject, target.Id), writer);
         return writer;
     }
 
