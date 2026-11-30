@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
+Fixes for AvroSharp.Confluent with Confluent.SchemaRegistry 2.16.0 and with schema contexts, and smaller additions.
+
+### Added
+- **AvroSharp:**
+  - `AvroFileReader<T>.TryReadBlockAsync` and `AvroFile.ConcatAsync`: the block API without synchronous I/O (#254).
+  - `AvroValueComparer.Create(schema, GenericDatumReaderOptions?)`: the depth limit, as `AvroBinaryComparer.Create` takes it (#254).
+  - `AvroFileWriter.OpenAppend`, `OpenAppendAsync`, `OpenAppendGeneric` and `OpenAppendGenericAsync` overloads that take `AvroFileReaderOptions` for reading the file's header: its schema length limit, and codecs that aren't built in (#254).
+- **AvroSharp.Confluent:**
+  - `AvroSharpSerializerConfig.CustomSubjectNameStrategy` and `AvroSharpDeserializerConfig.CustomSubjectNameStrategy`: a function for subject names, which every serializer or deserializer created with the configuration uses (#262). The generic ones from `AvroSharpGeneric`, which are created for you, couldn't take one before, so they couldn't use schema contexts. A serde's own `CustomSubjectNameStrategy` takes precedence.
+- **AvroSharp.Tool:** `avrosharp file fromjson` and `file repair` stream their input, one value or one block at a time, and `-` (standard input) is no longer read into memory whole (#254).
+- **Docs:**
+  - What CI found with registries other than Confluent's (#199): the default subject name strategy works on Redpanda, Karapace and Apicurio. Karapace keeps the schema that Confluent's serializer registers and AvroSharp's as two versions, with two IDs; [docs/confluent.md](docs/confluent.md) says how to share one.
+  - Which per-file mixes of `AvroSharpApacheCompatible` Apache.Avro's specific reader and writer accept (#254).
+
+### Fixed
+- **AvroSharp.Confluent:**
+  - Field rules (`ENCRYPT`, `CEL_FIELD`) work with Confluent.SchemaRegistry 2.16.0 (#260). With 2.16.0, every field rule failed with `MissingMethodException`: 2.16.0 added an optional parameter to `RuleContext.EnterField`, which changed its binary signature. With 2.16.0 and later, a null field (the null branch of a union) now reaches the rule, as in Confluent's own serde from 2.16.0, so a `CEL_FIELD` condition can fail on it and a transform can give it a value. With earlier versions, null fields are still skipped.
+  - Schema contexts: a schema ID is unique only within a context, but the deserializer cached each ID's writer schema across topics, so a message could be read with another context's schema of the same ID. The serializer had the same problem with `use.latest.version` and the related settings. Both now keep their caches apart by topic or subject (#255). Confluent's `CachedSchemaRegistryClient` still caches schemas by ID alone; [docs/confluent.md](docs/confluent.md) says what to do about it.
+
+### Changed
+- The tests pin Confluent.SchemaRegistry 2.16.0. AvroSharp.Confluent still accepts [2.14.0, 3.0.0).
+- Dependencies: on .NET Standard and .NET 8, System.Text.Json, System.Diagnostics.DiagnosticSource, Microsoft.Bcl.AsyncInterfaces, System.Threading.Channels and System.IO.Hashing move from 10.0.12 to 10.0.15. The `avrosharp` tool uses System.CommandLine 3.0.0.
+
 ## [1.1.0] - 2026-11-13
 
 ### Added
@@ -429,7 +454,8 @@ Packages: `AvroSharp`, `AvroSharp.Codecs`, `AvroSharp.CodeGen` and `AvroSharp.Ge
 - Generated code needed C# 9 (`new()` initializers, `??=`, `is { }` and `is not` patterns), so it failed to compile in netstandard2.0 and .NET Framework projects, which default to C# 7.3. It now uses constructs every version accepts, and emits nullable annotations only for C# 8 and later.
 - Invalid UTF-8 inside a JSON string (schema JSON or JSON data) raised `InvalidOperationException` instead of `AvroSchemaException`/`AvroDataException`. Found by the fuzz smoke test.
 
-[Unreleased]: https://github.com/AvroSharp/AvroSharp/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/AvroSharp/AvroSharp/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/AvroSharp/AvroSharp/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.0.0-rc.1...v1.0.0
