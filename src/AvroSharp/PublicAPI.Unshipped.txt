@@ -5,3 +5,10 @@ AvroSharp.Serialization.IAvroConverter<TValue, TAvro>.FromAvro(TAvro value) -> T
 AvroSharp.Serialization.IAvroConverter<TValue, TAvro>.ToAvro(TValue value) -> TAvro
 static AvroSharp.Serialization.Generated.AvroGeneratedCode.FromAvro<TConverter, TValue, TAvro>(TAvro value) -> TValue
 static AvroSharp.Serialization.Generated.AvroGeneratedCode.ToAvro<TConverter, TValue, TAvro>(TValue value) -> TAvro
+AvroSharp.Serialization.AvroConverterAttribute
+AvroSharp.Serialization.AvroConverterAttribute.AvroConverterAttribute(System.Type! converterType) -> void
+AvroSharp.Serialization.AvroConverterAttribute.ConverterType.get -> System.Type!
+AvroSharp.Serialization.AvroLogicalTypeConverterAttribute
+AvroSharp.Serialization.AvroLogicalTypeConverterAttribute.AvroLogicalTypeConverterAttribute(string! logicalType, System.Type! converterType) -> void
+AvroSharp.Serialization.AvroLogicalTypeConverterAttribute.ConverterType.get -> System.Type!
+AvroSharp.Serialization.AvroLogicalTypeConverterAttribute.LogicalType.get -> string!

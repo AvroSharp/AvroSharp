@@ -117,6 +117,15 @@ public sealed class CodeGenOptions
     public IReadOnlyDictionary<string, CodeGenConverter>? LogicalTypeConverters { get; init; }
 
     /// <summary>
+    /// Gets the converters that schemas name with <c>"avrosharp.converter"</c>, on the schema of a value: a field's
+    /// type, an array's items, a map's values or a union's branch. A converter named there reads and writes those values
+    /// whatever their logical type, and before <see cref="LogicalTypeConverters"/>. A name the schemas use that isn't
+    /// here is an error. The converters are the project's. Not supported with <see cref="ApacheCompatible"/>. Defaults
+    /// to <see langword="null"/>: none.
+    /// </summary>
+    public IReadOnlyList<CodeGenConverter>? Converters { get; init; }
+
+    /// <summary>
     /// Gets the full names of the <c>fixed</c> types that are <c>byte[]</c> members of C# types the user declared (the
     /// attribute-driven generator's <c>[AvroFixed]</c>), rather than generated wrapper types.
     /// </summary>

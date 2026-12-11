@@ -39,6 +39,12 @@ internal sealed class GenOptions
         Arity = ArgumentArity.OneOrMore,
     };
 
+    private readonly Option<string[]> _namedConverters = new("--converter")
+    {
+        Description = "Converter:ValueType[:struct][:from=Type]: a converter that schemas name with \"avrosharp.converter\": the values of that schema become ValueType, through Converter, a struct implementing IAvroConverter<ValueType, Type>. :struct and :from= as for --logical-type-converter. Repeat the option for several. Not with --apache-compatible.",
+        Arity = ArgumentArity.OneOrMore,
+    };
+
     private readonly Option<string> _logicalTypes = new("--logical-types")
     {
         Description = "native: .NET types for logical types (DateOnly, DateTimeOffset, Guid, decimal...). raw: their underlying Avro types.",
@@ -119,7 +125,7 @@ internal sealed class GenOptions
 
     public void AddTo(Command command)
     {
-        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
+        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _namedConverters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
         {
             command.Options.Add(option);
         }
@@ -157,6 +163,11 @@ internal sealed class GenOptions
                 result.AddError("--logical-type-converter cannot be combined with --apache-compatible: Apache.Avro's reader sets the properties to its own .NET types.");
             }
 
+            if (result.GetValue(_namedConverters) is { Length: > 0 } && result.GetValue(_apache))
+            {
+                result.AddError("--converter cannot be combined with --apache-compatible: Apache.Avro's reader sets the properties to its own .NET types.");
+            }
+
             if (result.GetValue(_typeOverrides) is { Length: > 0 } && result.GetValue(_apache))
             {
                 result.AddError("--type-override cannot be combined with --apache-compatible: Apache.Avro creates the records it reads from the schema's full name.");
@@ -169,9 +180,24 @@ internal sealed class GenOptions
         });
     }
 
-    // The checks of options that take avro=csharp or avro:csharp entries, entry by entry.
-    private void AddEntryValidators()
+    // The checks of --converter and --logical-type-converter, entry by entry.
+    private void AddConverterValidators()
     {
+        _namedConverters.Validators.Add(result =>
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var token in result.Tokens)
+            {
+                if (ParseSpec(token.Value) is not { } converter)
+                {
+                    result.AddError($"--converter '{token.Value}' is not Converter:ValueType[:struct][:from=Type].");
+                }
+                else if (!seen.Add(converter.Converter))
+                {
+                    result.AddError($"--converter has {converter.Converter} more than once.");
+                }
+            }
+        });
         _converters.Validators.Add(result =>
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -187,6 +213,12 @@ internal sealed class GenOptions
                 }
             }
         });
+    }
+
+    // The checks of options that take avro=csharp or avro:csharp entries, entry by entry.
+    private void AddEntryValidators()
+    {
+        AddConverterValidators();
         _typeOverrides.Validators.Add(result =>
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -227,6 +259,7 @@ internal sealed class GenOptions
         NamespaceMap = NamespaceMap(result.GetValue(_namespaceMap)),
         TypeOverrides = TypeOverrides(result.GetValue(_typeOverrides)),
         LogicalTypeConverters = Converters(result.GetValue(_converters)),
+        Converters = result.GetValue(_namedConverters) is { Length: > 0 } named ? [.. named.Select(ParseSpec).OfType<CodeGenConverter>()] : null,
         LogicalTypes = string.Equals(result.GetValue(_logicalTypes), Raw, StringComparison.Ordinal) ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
         PropertyNames = result.GetValue(_propertyNames) switch
         {
@@ -281,8 +314,14 @@ internal sealed class GenOptions
         }
 
         var name = value[..equals].Trim();
-        var parts = value[(equals + 1)..].Split(':').Select(part => part.Trim()).ToList();
-        if (name.Length == 0 || name.Any(char.IsWhiteSpace) || parts.Count < 2 || !IsCSharpTypeName(parts[0]) || !IsCSharpTypeName(parts[1]))
+        return name.Length == 0 || name.Any(char.IsWhiteSpace) || ParseSpec(value[(equals + 1)..]) is not { } converter ? null : (name, converter);
+    }
+
+    // Converter:ValueType[:struct][:from=Type], or null when it isn't one.
+    private static CodeGenConverter? ParseSpec(string value)
+    {
+        var parts = value.Split(':').Select(part => part.Trim()).ToList();
+        if (parts.Count < 2 || !IsCSharpTypeName(parts[0]) || !IsCSharpTypeName(parts[1]))
         {
             return null;
         }
@@ -305,7 +344,7 @@ internal sealed class GenOptions
             }
         }
 
-        return (name, new CodeGenConverter(parts[0], parts[1]) { ValueTypeIsStruct = isStruct, AvroType = from });
+        return new CodeGenConverter(parts[0], parts[1]) { ValueTypeIsStruct = isStruct, AvroType = from };
     }
 
     // A C# type for from=: a type name, or byte[].

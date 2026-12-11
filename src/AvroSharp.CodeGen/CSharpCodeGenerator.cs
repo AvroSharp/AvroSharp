@@ -155,9 +155,10 @@ public static class CSharpCodeGenerator
         ValidateLanguage(each);
         if (each.LanguageVersion != project.LanguageVersion || each.NullableAnnotations != project.NullableAnnotations
             || each.TargetHasDateOnly != project.TargetHasDateOnly || !SameMap(each.NamespaceMap, project.NamespaceMap)
-            || !SameMap(each.TypeOverrides, project.TypeOverrides) || !SameConverters(each.LogicalTypeConverters, project.LogicalTypeConverters))
+            || !SameMap(each.TypeOverrides, project.TypeOverrides) || !SameConverters(each.LogicalTypeConverters, project.LogicalTypeConverters)
+            || !SameConverterList(each.Converters, project.Converters))
         {
-            throw new ArgumentException("A type's options differ from the project's in LanguageVersion, NullableAnnotations, TargetHasDateOnly, NamespaceMap, TypeOverrides or LogicalTypeConverters, which are the project's.", nameof(project));
+            throw new ArgumentException("A type's options differ from the project's in LanguageVersion, NullableAnnotations, TargetHasDateOnly, NamespaceMap, TypeOverrides, LogicalTypeConverters or Converters, which are the project's.", nameof(project));
         }
     }
 
@@ -399,36 +400,56 @@ public static class CSharpCodeGenerator
     private static bool SameConverters(IReadOnlyDictionary<string, CodeGenConverter>? a, IReadOnlyDictionary<string, CodeGenConverter>? b) =>
         ReferenceEquals(a, b)
         || ((a?.Count ?? 0) == (b?.Count ?? 0)
-            && (a is null || a.All(entry => b!.TryGetValue(entry.Key, out var other)
-                && string.Equals(entry.Value.Converter, other.Converter, StringComparison.Ordinal)
-                && string.Equals(entry.Value.ValueType, other.ValueType, StringComparison.Ordinal)
-                && entry.Value.ValueTypeIsStruct == other.ValueTypeIsStruct
-                && string.Equals(entry.Value.AvroType, other.AvroType, StringComparison.Ordinal))));
+            && (a is null || a.All(entry => b!.TryGetValue(entry.Key, out var other) && SameConverter(entry.Value, other))));
+
+    private static bool SameConverterList(IReadOnlyList<CodeGenConverter>? a, IReadOnlyList<CodeGenConverter>? b) =>
+        ReferenceEquals(a, b)
+        || ((a?.Count ?? 0) == (b?.Count ?? 0) && (a is null || a.Zip(b!, SameConverter).All(same => same)));
+
+    private static bool SameConverter(CodeGenConverter a, CodeGenConverter b) =>
+        string.Equals(a.Converter, b.Converter, StringComparison.Ordinal)
+        && string.Equals(a.ValueType, b.ValueType, StringComparison.Ordinal)
+        && a.ValueTypeIsStruct == b.ValueTypeIsStruct
+        && string.Equals(a.AvroType, b.AvroType, StringComparison.Ordinal);
 
     private static void ValidateConverters(CodeGenOptions options)
     {
-        if (options.LogicalTypeConverters is not { Count: > 0 } converters)
+        var byName = options.LogicalTypeConverters ?? new Dictionary<string, CodeGenConverter>(StringComparer.Ordinal);
+        var named = options.Converters ?? [];
+        if (byName.Count == 0 && named.Count == 0)
         {
             return;
         }
 
         if (options.ApacheCompatible)
         {
-            throw new ArgumentException("Logical type converters cannot be combined with the Apache.Avro compatibility mode: Apache.Avro's reader sets the properties to its own .NET types.", nameof(options));
+            throw new ArgumentException("Converters cannot be combined with the Apache.Avro compatibility mode: Apache.Avro's reader sets the properties to its own .NET types.", nameof(options));
         }
 
-        foreach (var pair in converters)
+        foreach (var pair in byName)
         {
             if (string.IsNullOrWhiteSpace(pair.Key))
             {
                 throw new ArgumentException("A logical type converter needs the logical type's name.", nameof(options));
             }
 
-            if (pair.Value is null || !IsCSharpTypeName(pair.Value.Converter) || !IsTypeSyntax(pair.Value.ValueType) || (pair.Value.AvroType is { } avro && !IsTypeSyntax(avro)))
+            if (!IsValid(pair.Value))
             {
                 throw new ArgumentException($"The converter for the logical type '{pair.Key}' needs a converter's full C# name, such as Acme.CountryConverter, and the C# type it converts to.", nameof(options));
             }
         }
+
+        foreach (var converter in named)
+        {
+            if (!IsValid(converter))
+            {
+                throw new ArgumentException($"The converter '{converter?.Converter}' of Converters needs a converter's full C# name, such as Acme.MoneyConverter, and the C# type it converts to.", nameof(options));
+            }
+        }
+
+        static bool IsValid(CodeGenConverter? converter) =>
+            converter is not null && IsCSharpTypeName(converter.Converter.StartsWith("global::", StringComparison.Ordinal) ? converter.Converter["global::".Length..] : converter.Converter)
+            && IsTypeSyntax(converter.ValueType) && (converter.AvroType is not { } avro || IsTypeSyntax(avro));
     }
 
     // A C# type as written in code: names, keywords, generic arguments, arrays and nullable annotations, nothing else.

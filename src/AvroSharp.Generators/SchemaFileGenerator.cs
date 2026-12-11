@@ -83,8 +83,9 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
 
         // The converters' types, from the compilation: reduced to names, so a change elsewhere in the code doesn't
         // generate again.
-        var converters = properties.Combine(context.CompilationProvider)
-            .Select(static (input, _) => ConverterResolver.Resolve(input.Left.ConverterEntries, input.Right));
+        var named = files.Select(static (schemaFiles, _) => ConverterResolver.NamedIn(schemaFiles.Select(file => file.Text)));
+        var converters = properties.Combine(named).Combine(context.CompilationProvider)
+            .Select(static (input, _) => ConverterResolver.Resolve(input.Left.Left.ConverterEntries, input.Left.Right, input.Right));
 
         var results = files.Combine(properties).Combine(target).Combine(language).Combine(converters)
             .Select(static (input, cancellationToken) => Generate(
@@ -129,6 +130,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         NamespaceMap = settings.NamespaceMap,
         TypeOverrides = settings.TypeOverrides,
         LogicalTypeConverters = converters.Options,
+        Converters = converters.Converters,
         LogicalTypes = settings.Raw ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
         TargetHasDateOnly = hasDateOnly,
         ApacheCompatible = settings.Apache && hasApache,

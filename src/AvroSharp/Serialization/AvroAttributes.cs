@@ -171,6 +171,50 @@ public sealed class AvroLogicalTypeAttribute : Attribute
 }
 
 /// <summary>
+/// Reads and writes a member's value through a converter: a <see langword="struct"/> that implements
+/// <see cref="IAvroConverter{TValue, TAvro}"/>, where <c>TValue</c> is the member's type, or its items' or values' for a
+/// list or a dictionary. The member's Avro type is <c>TAvro</c>'s, with the member's other attributes, such as
+/// <see cref="AvroDecimalAttribute"/> for a <see cref="decimal"/>. Nulls never reach the converter.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class AvroConverterAttribute : Attribute
+{
+    /// <summary>Initializes a new instance of the <see cref="AvroConverterAttribute"/> class.</summary>
+    /// <param name="converterType">The converter.</param>
+    public AvroConverterAttribute(Type converterType) => ConverterType = converterType;
+
+    /// <summary>Gets the converter.</summary>
+    public Type ConverterType { get; }
+}
+
+/// <summary>
+/// A converter for a logical type, for the assembly's generated code. Members of
+/// <see cref="AvroSerializableAttribute">serializable</see> types whose type is the converter's <c>TValue</c> are read
+/// and written through it, as <c>TAvro</c> with this logical type, unless they have an
+/// <see cref="AvroConverterAttribute"/>. Code generated from schema files reads and writes every value of the logical
+/// type through it, unless the <c>AvroSharpLogicalTypeConverters</c> MSBuild property names another converter for it.
+/// </summary>
+/// <remarks>The converter is a <see langword="struct"/> that implements <see cref="IAvroConverter{TValue, TAvro}"/>.</remarks>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+public sealed class AvroLogicalTypeConverterAttribute : Attribute
+{
+    /// <summary>Initializes a new instance of the <see cref="AvroLogicalTypeConverterAttribute"/> class.</summary>
+    /// <param name="logicalType">The logical type's name, such as <c>iso-country</c>.</param>
+    /// <param name="converterType">The converter.</param>
+    public AvroLogicalTypeConverterAttribute(string logicalType, Type converterType)
+    {
+        LogicalType = logicalType;
+        ConverterType = converterType;
+    }
+
+    /// <summary>Gets the logical type's name.</summary>
+    public string LogicalType { get; }
+
+    /// <summary>Gets the converter.</summary>
+    public Type ConverterType { get; }
+}
+
+/// <summary>
 /// Makes an <see cref="object"/> member a union of the given <see cref="AvroSerializableAttribute">serializable</see>
 /// types (and <c>null</c> when the member is nullable). A value is written as the branch of its runtime type.
 /// </summary>

@@ -189,6 +189,43 @@ public readonly struct CountryConverter : IAvroConverter<Country, string>
 
   One of the specification's logical types that isn't valid for its schema, such as `date` on a `string`, is ignored as the specification says, so it gets no converter either. The converters are the project's: they can't be set per file. Not with `AvroSharpApacheCompatible`.
 
+**In code instead of the project file:** `[assembly: AvroLogicalTypeConverter("iso-country", typeof(Acme.CountryConverter))]` does the same for the schema files, unless `AvroSharpLogicalTypeConverters` names another converter for that logical type. It also converts members of `[AvroSerializable]` types (see below).
+
+**One value instead of a logical type:** a schema can name its converter, next to the type, as `"avrosharp.logicalType": "raw"` is written:
+
+```json
+{"name": "price", "type": {"type": "bytes", "logicalType": "decimal", "precision": 9, "scale": 2, "avrosharp.converter": "Acme.MoneyConverter"}}
+{"name": "route", "type": {"type": "array", "items": {"type": "string", "avrosharp.converter": "Acme.CountryConverter"}}}
+```
+
+- **Where it goes:** on the schema of the values to convert: a field's type, an array's `items`, a map's `values`, or the non-null branch of a union. The value needs no logical type.
+- **Precedence:** a converter the schema names comes before a converter of its logical type, and applies with `"avrosharp.logicalType": "raw"` too, which then picks the underlying type for `TAvro`.
+- **Finding it:** the generator looks the name up in the project and its references, with the same checks as above (AVROGEN003). `avrosharp gen` and `AvroSharp.CodeGen` have no compilation: give them each converter the schemas name, with `--converter Acme.MoneyConverter:Acme.Money:struct` or `CodeGenOptions.Converters`. A name the schemas use that isn't there is an error.
+- **Other readers:** Avro libraries ignore a property they don't know, so the schema stays valid everywhere; its Parsing Canonical Form, and so its fingerprint, leaves the property out.
+
+**`[AvroSerializable]` types:**
+
+```csharp
+[assembly: AvroLogicalTypeConverter("iso-country", typeof(Acme.CountryConverter))]
+
+[AvroSerializable]
+public partial class Order
+{
+    public Country Origin { get; set; }                  // {"type":"string","logicalType":"iso-country",...}
+
+    [AvroConverter(typeof(MoneyConverter)), AvroDecimal(9, 2)]
+    public Money Price { get; set; }                     // {"type":"bytes","logicalType":"decimal",...}
+
+    [AvroConverter(typeof(CountryConverter))]
+    public List<Country> Route { get; set; } = [];       // an array of strings
+}
+```
+
+- **`[AvroConverter]`** on a member of the converter's `TValue`, or a list or dictionary of it, nullable or not. The member's Avro type is `TAvro`'s, with the member's other attributes, such as `[AvroDecimal]` for a `decimal` or `[AvroLogicalType]` for a `DateTimeOffset`.
+- **`[assembly: AvroLogicalTypeConverter]`** converts every member of its `TValue` without the attribute. A primitive `TAvro` gets the attribute's logical type in the schema. A `TAvro` with a logical type of its own, such as `DateTimeOffset`, must have that one: change it with `[AvroLogicalType]`.
+- **The schema** names the converter with `"avrosharp.converter"`, as above, so `Schema` shows how each value is read.
+- **Errors (AVROGEN119):** a converter that isn't a struct or doesn't implement `IAvroConverter<,>` once, one for another type than the member's, one whose `TAvro` isn't a primitive, `byte[]` or a type with a built-in logical type, and a type that two assembly attributes convert.
+
 The C# version and the target framework come from the project: with C# 7.3 (netstandard2.0 and .NET Framework projects) the code has no nullable annotations, and on targets without `DateOnly`/`TimeOnly` it uses `DateTime` and `TimeSpan`. The generated code needs C# 7.2 or later: with C# 7.0 or 7.1 the generator reports AVROGEN003 and generates nothing.
 
 ## Type mapping
@@ -286,6 +323,7 @@ So [`AvroSerializer`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.S
 | `byte[]` with `[AvroFixed(size)]` | `fixed` |
 | `long`, `int` or `string` with `[AvroLogicalType("timestamp-millis")]` (and the others) | that logical type, with the raw value kept (`"avrosharp.logicalType": "raw"`), for values .NET's types can't hold |
 | `object` with `[AvroUnion(typeof(A), typeof(B))]` | a union of those records (`null` first when the member is `object?`) |
+| a type of yours with `[AvroConverter(typeof(C))]`, or that `[assembly: AvroLogicalTypeConverter]` converts | the converter's `TAvro`, through the converter. See [converters](#converters-for-logical-types). |
 
 **Other attributes:**
 - `[AvroDefault("json")]`: a field's default, as Avro JSON, which readers of older data use.
@@ -338,6 +376,7 @@ The `[AvroSerializable]` generator reports these at the code. On an error, the t
 | AVROGEN116 | Error | An enum's values are not 0, 1, 2 and so on, in declaration order. |
 | AVROGEN117 | Error | A member has the name of one the generator adds, such as `Schema` or `Write`. |
 | AVROGEN118 | Error | Code generation failed; the message says why. |
+| AVROGEN119 | Error | A member's converter (`[AvroConverter]`, or `[assembly: AvroLogicalTypeConverter]` for its type) doesn't fit: it isn't a struct, doesn't implement `IAvroConverter<,>` once, converts another type, or converts from a type that isn't an Avro primitive, `byte[]` or a built-in logical type. |
 
 ## Requirements
 

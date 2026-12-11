@@ -443,4 +443,35 @@ public class GenCommandTests
         await Assert.That(result.ExitCode).IsEqualTo(exitCode);
         await Assert.That(result.Error).Contains(message);
     }
+
+    /// <summary>--converter (#268): converters that schemas name with "avrosharp.converter".</summary>
+    [Test]
+    public async Task Gen_Converter()
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("s.avsc", """{"type":"record","name":"S","namespace":"conv","fields":[{"name":"price","type":{"type":"bytes","logicalType":"decimal","precision":9,"scale":2,"avrosharp.converter":"Acme.MoneyConverter"}}]}""");
+
+        var result = ToolRunner.Run("gen", schema, "-o", tool.PathOf("out"), "--converter", "Acme.MoneyConverter:Acme.Money:struct");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        var code = File.ReadAllText(tool.PathOf("out/conv/S.g.cs"));
+        await Assert.That(code).Contains("public global::Acme.Money Price { get; set; }");
+        await Assert.That(code).Contains("FromAvro<global::Acme.MoneyConverter, global::Acme.Money, decimal>(");
+    }
+
+    [Test]
+    [Arguments(new[] { "--converter", "Acme.MoneyConverter" }, "is not Converter:ValueType", 2)]
+    [Arguments(new[] { "--converter", "A:B", "--converter", "A:C" }, "--converter has A more than once", 2)]
+    [Arguments(new[] { "--converter", "A:B", "--apache-compatible" }, "--converter cannot be combined with --apache-compatible", 2)]
+    [Arguments(new string[0], "names the converter Acme.MoneyConverter", 1)]
+    public async Task Gen_Converter_Errors(string[] options, string message, int exitCode)
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("s.avsc", """{"type":"record","name":"S","namespace":"conv","fields":[{"name":"price","type":{"type":"string","avrosharp.converter":"Acme.MoneyConverter"}}]}""");
+
+        var result = ToolRunner.Run(["gen", schema, "-o", tool.PathOf("out"), .. options]);
+
+        await Assert.That(result.ExitCode).IsEqualTo(exitCode);
+        await Assert.That(result.Error).Contains(message);
+    }
 }

@@ -11,3 +11,5 @@ AvroSharp.CodeGen.CodeGenConverter.ValueTypeIsStruct.get -> bool
 AvroSharp.CodeGen.CodeGenConverter.ValueTypeIsStruct.init -> void
 AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AvroSharp.CodeGen.CodeGenConverter!>?
 AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.init -> void
+AvroSharp.CodeGen.CodeGenOptions.Converters.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.CodeGen.CodeGenConverter!>?
+AvroSharp.CodeGen.CodeGenOptions.Converters.init -> void

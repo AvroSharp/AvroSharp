@@ -36,6 +36,7 @@ internal sealed class SerializableTypeAnalyzer
     private const string EnumDefaultAttribute = Attributes + "AvroEnumDefaultAttribute";
     private const string FieldPositionAttribute = Attributes + "AvroFieldPositionAttribute";
     private const string DefaultsAttribute = Attributes + "AvroSerializableDefaultsAttribute";
+    private const string ConverterAttribute = Attributes + "AvroConverterAttribute";
 
     private const int CamelCase = 1;
 
@@ -53,6 +54,16 @@ internal sealed class SerializableTypeAnalyzer
     private readonly List<RecordInfo> _records = [];
     private readonly List<DeclaredEnum> _enums = [];
     private readonly List<string> _byteArrayFixed = [];
+
+    // The converters the schema names with "avrosharp.converter", for CodeGen, by name.
+    private readonly Dictionary<string, CodeGenConverter> _converters = new(StringComparer.Ordinal);
+    private Dictionary<ITypeSymbol, List<TypeConverter>>? _assemblyConverters;
+
+    // The [AvroConverter] of the member being written, and whether a value used it; and whether a converter's TAvro is
+    // being written, which no converter applies to.
+    private TypeConverter? _memberConverter;
+    private bool _memberConverterUsed;
+    private bool _converting;
 
     private SerializableTypeAnalyzer(Compilation compilation, List<DiagnosticInfo> diagnostics, CancellationToken cancellationToken)
     {
@@ -126,6 +137,7 @@ internal sealed class SerializableTypeAnalyzer
             NullableAnnotations = languageVersion >= 8,
             TargetHasDateOnly = _compilation.GetTypeByMetadataName("System.DateOnly") is not null,
             ByteArrayFixed = _byteArrayFixed,
+            Converters = _converters.Count == 0 ? null : [.. _converters.Values],
         };
 
         if (!CheckMemberTypes(declared, options))
@@ -154,6 +166,7 @@ internal sealed class SerializableTypeAnalyzer
             NullableAnnotations = false,
             TargetHasDateOnly = options.TargetHasDateOnly,
             ByteArrayFixed = options.ByteArrayFixed,
+            Converters = options.Converters,
         };
 
         var ok = true;
@@ -382,6 +395,30 @@ internal sealed class SerializableTypeAnalyzer
     /// <summary>Writes a member's schema; returns whether it is nullable (a union with null first).</summary>
     private bool WriteMemberSchema(ISymbol member, ITypeSymbol type)
     {
+        var (outer, outerUsed) = (_memberConverter, _memberConverterUsed);
+        _memberConverter = Attribute(member, ConverterAttribute) is { } converter ? MemberConverter(member, converter) : null;
+        _memberConverterUsed = false;
+        try
+        {
+            var nullable = WriteMemberValue(member, type);
+            if (_memberConverter is { } unused && !_memberConverterUsed)
+            {
+                Report(
+                    SerializableTypeDiagnostics.InvalidConverter,
+                    $"The converter {unused.Converter.Name} of {member.Name} converts {unused.Value.ToDisplayString()}, but {member.Name} is a {type.ToDisplayString()}: [AvroConverter] is for a member of the converter's TValue, or a list or a dictionary of it.",
+                    member);
+            }
+
+            return nullable;
+        }
+        finally
+        {
+            (_memberConverter, _memberConverterUsed) = (outer, outerUsed);
+        }
+    }
+
+    private bool WriteMemberValue(ISymbol member, ITypeSymbol type)
+    {
         var attributes = new MemberAttributes(member);
         if (Attribute(member, UnionAttribute) is { } union)
         {
@@ -458,6 +495,11 @@ internal sealed class SerializableTypeAnalyzer
     private void WriteValue(ITypeSymbol type, ISymbol member, MemberAttributes? attributes)
     {
         _cancellationToken.ThrowIfCancellationRequested();
+        if (ConverterFor(type, member) is { } converter)
+        {
+            WriteConverted(member, attributes, converter);
+            return;
+        }
         if (type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte, Rank: 1 })
         {
             WriteBytes(member, attributes);
@@ -503,6 +545,152 @@ internal sealed class SerializableTypeAnalyzer
             $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, int, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, Dictionary<string, T>, their nullable forms, and object with [AvroUnion].",
             member);
         Json.WriteStringValue("null");
+    }
+
+    // The member's [AvroConverter], when it converts this type; otherwise an [assembly: AvroLogicalTypeConverter] for it.
+    private TypeConverter? ConverterFor(ITypeSymbol type, ISymbol member)
+    {
+        if (_converting)
+        {
+            return null;
+        }
+
+        if (_memberConverter is { } own && SymbolEqualityComparer.Default.Equals(own.Value, type))
+        {
+            _memberConverterUsed = true;
+            return own;
+        }
+
+        if (!AssemblyConverters().TryGetValue(type, out var converters))
+        {
+            return null;
+        }
+
+        if (converters.Count > 1)
+        {
+            Report(
+                SerializableTypeDiagnostics.InvalidConverter,
+                $"{member.Name} is a {type.ToDisplayString()}, which more than one [assembly: AvroLogicalTypeConverter] converts ({string.Join(", ", converters.Select(c => c.Converter.Name))}): give the member [AvroConverter].",
+                member);
+        }
+
+        return converters[0];
+    }
+
+    private Dictionary<ITypeSymbol, List<TypeConverter>> AssemblyConverters()
+    {
+        if (_assemblyConverters is null)
+        {
+            _assemblyConverters = new(SymbolEqualityComparer.Default);
+            var contract = _compilation.GetTypeByMetadataName(ConverterResolver.ContractName);
+
+            // A converter that doesn't fit is reported by the generator of schema files, which reads the same attributes.
+            foreach (var (name, type) in ConverterResolver.AssemblyConverters(_compilation))
+            {
+                if (ConverterResolver.Contract(type, contract, out _) is { } implemented)
+                {
+                    var converter = new TypeConverter(type!, implemented, name);
+                    if (!_assemblyConverters.TryGetValue(converter.Value, out var list))
+                    {
+                        _assemblyConverters.Add(converter.Value, list = []);
+                    }
+
+                    list.Add(converter);
+                }
+            }
+        }
+
+        return _assemblyConverters;
+    }
+
+    private TypeConverter? MemberConverter(ISymbol member, AttributeData attribute)
+    {
+        var type = Constructor<INamedTypeSymbol>(attribute);
+        if (ConverterResolver.Contract(type, _compilation.GetTypeByMetadataName(ConverterResolver.ContractName), out var error) is not { } implemented)
+        {
+            Report(SerializableTypeDiagnostics.InvalidConverter, $"The converter {type?.ToDisplayString() ?? "(none)"} of {member.Name} {error}", member);
+            return null;
+        }
+
+        return new TypeConverter(type!, implemented, null);
+    }
+
+    // A converted value: TAvro's schema with the member's other attributes, annotated with the converter (and the
+    // logical type of an [assembly: AvroLogicalTypeConverter]), so CodeGen reads and writes the value through it.
+    private void WriteConverted(ISymbol member, MemberAttributes? attributes, TypeConverter converter)
+    {
+        var outer = Json;
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            Json = json;
+            _converting = true;
+            try
+            {
+                WriteValue(converter.Avro, member, attributes);
+            }
+            finally
+            {
+                _converting = false;
+                Json = outer;
+            }
+        }
+
+        using var schema = JsonDocument.Parse(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, (int)buffer.Length));
+        WriteAnnotated(schema.RootElement, member, converter);
+    }
+
+    private void WriteAnnotated(JsonElement root, ISymbol member, TypeConverter converter)
+    {
+        var type = root.ValueKind == JsonValueKind.String ? root.GetString()
+            : root.ValueKind == JsonValueKind.Object && root.TryGetProperty("type", out var inner) && inner.ValueKind == JsonValueKind.String ? inner.GetString()
+            : null;
+        if (type is not ("boolean" or "int" or "long" or "float" or "double" or "bytes" or "string") && !(type is "fixed" && root.ValueKind == JsonValueKind.Object))
+        {
+            Report(
+                SerializableTypeDiagnostics.InvalidConverter,
+                $"The converter {converter.Converter.Name} of {member.Name} converts from {converter.Avro.ToDisplayString()}, which is not an Avro primitive, bytes or a fixed type defined here: a converter's TAvro is a value's type without it.",
+                member);
+            Json.WriteStringValue("null");
+            return;
+        }
+
+        Json.WriteStartObject();
+        if (root.ValueKind == JsonValueKind.String)
+        {
+            Json.WriteString("type", type);
+        }
+        else
+        {
+            foreach (var property in root.EnumerateObject())
+            {
+                property.WriteTo(Json);
+            }
+        }
+
+        if (converter.LogicalType is { } logicalType)
+        {
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("logicalType", out var written))
+            {
+                if (!string.Equals(written.GetString(), logicalType, StringComparison.Ordinal))
+                {
+                    Report(
+                        SerializableTypeDiagnostics.InvalidConverter,
+                        $"{member.Name} is converted by {converter.Converter.Name} for the logical type '{logicalType}', but its {converter.Avro.ToDisplayString()} is written as '{written.GetString()}': change the member's [AvroLogicalType], or give it [AvroConverter].",
+                        member);
+                }
+            }
+            else
+            {
+                Json.WriteString("logicalType", logicalType);
+            }
+        }
+
+        var described = ConverterResolver.Describe(converter.Converter, converter.Contract);
+        var name = described[..described.IndexOf('\t')];
+        Json.WriteString(LogicalTypes.ConverterProperty, name.StartsWith("global::", StringComparison.Ordinal) ? name["global::".Length..] : name);
+        _converters[name] = ConverterResolver.Converter(described.Split('\t'), 0);
+        Json.WriteEndObject();
     }
 
     private bool WriteNamed(INamedTypeSymbol type, ISymbol member, MemberAttributes? attributes)
@@ -997,6 +1185,20 @@ internal sealed class SerializableTypeAnalyzer
     private static DiagnosticInfo At(string id, string message, ISymbol symbol) => DiagnosticInfo.At(id, message, symbol.Locations.FirstOrDefault());
 
     private void Report(string id, string message, ISymbol symbol) => _diagnostics.Add(At(id, message, symbol));
+
+    /// <summary>A converter and its <c>IAvroConverter&lt;TValue, TAvro&gt;</c>, with the logical type of an assembly's one.</summary>
+    private sealed class TypeConverter(INamedTypeSymbol converter, INamedTypeSymbol contract, string? logicalType)
+    {
+        public INamedTypeSymbol Converter { get; } = converter;
+
+        public INamedTypeSymbol Contract { get; } = contract;
+
+        public ITypeSymbol Value => Contract.TypeArguments[0];
+
+        public ITypeSymbol Avro => Contract.TypeArguments[1];
+
+        public string? LogicalType { get; } = logicalType;
+    }
 
     private sealed class RecordInfo(INamedTypeSymbol type, string fullName, List<ISymbol> members)
     {

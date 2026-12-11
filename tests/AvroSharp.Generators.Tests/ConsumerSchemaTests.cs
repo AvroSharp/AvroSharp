@@ -26,7 +26,9 @@ public class ConsumerSchemaTests
     [Arguments(LanguageVersion.Latest, true, "raw", "avro")]
     public async Task ConsumerSchemas_CompileWithoutWarnings(LanguageVersion version, bool apache, string? logicalTypes, string? propertyNames)
     {
+        // labelled.avsc names a converter of the consumer project (#268), which these compilations don't have.
         var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "ConsumerSchemas"), "*.avsc")
+            .Where(path => !string.Equals(Path.GetFileName(path), "labelled.avsc", StringComparison.Ordinal))
             .Select(path => (Path.GetFileName(path), File.ReadAllText(path)))
             .ToArray();
 
