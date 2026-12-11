@@ -183,10 +183,11 @@ public static class CSharpCodeGenerator
     /// <param name="records">Every record that they use, themselves included, for the C# names of their types.</param>
     /// <param name="enums">The C# enums the records use.</param>
     /// <param name="options">Options; <see cref="CodeGenOptions.ByteArrayFixed"/> names the fixed types held as <c>byte[]</c>.</param>
-    internal static IReadOnlyList<GeneratedSource> GenerateDeclared(IReadOnlyList<DeclaredRecord> generate, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options)
+    /// <param name="unionTypes">The C# type of each union that a declared member gives a base class of its branches (#270).</param>
+    internal static IReadOnlyList<GeneratedSource> GenerateDeclared(IReadOnlyList<DeclaredRecord> generate, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, IReadOnlyDictionary<UnionSchema, string>? unionTypes = null)
     {
         ValidateLanguage(options);
-        var (names, types) = DeclaredMapping(records, enums, options);
+        var (names, types) = DeclaredMapping(records, enums, options, unionTypes);
         var version = Version();
         return [.. generate.Select(record => new GeneratedSource(
             record.Schema.FullName + ".g.cs",
@@ -198,13 +199,13 @@ public static class CSharpCodeGenerator
     /// Gets the C# type that each field's member must have for its schema, as the serializers read and write it, so
     /// the attribute-driven generator can check the user's members before generating.
     /// </summary>
-    internal static IReadOnlyList<string> DeclaredFieldTypes(DeclaredRecord record, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options)
+    internal static IReadOnlyList<string> DeclaredFieldTypes(DeclaredRecord record, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, IReadOnlyDictionary<UnionSchema, string>? unionTypes = null)
     {
-        var (_, types) = DeclaredMapping(records, enums, options);
+        var (_, types) = DeclaredMapping(records, enums, options, unionTypes);
         return [.. record.Schema.Fields.Select(field => types.TypeOf(field.Schema))];
     }
 
-    private static (CSharpNames Names, TypeMapper Types) DeclaredMapping(IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options)
+    private static (CSharpNames Names, TypeMapper Types) DeclaredMapping(IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, IReadOnlyDictionary<UnionSchema, string>? unionTypes)
     {
         var names = new CSharpNames(options);
         foreach (var record in records)
@@ -217,7 +218,7 @@ public static class CSharpCodeGenerator
             names.SetDeclaredType(declared.AvroFullName, declared.Namespace, declared.Name);
         }
 
-        return (names, new TypeMapper(names, options, declaredTypes: true));
+        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: unionTypes));
     }
 
     // The members the generator adds to each kind of type besides the fields' properties: a type may not have one
@@ -711,14 +712,15 @@ public static class CSharpCodeGenerator
             w.Directive("#endif");
         }
 
-        EmitRecordAccess(w, record, properties, types, schemaProperty, apache);
+        var flattened = declared?.Flattened ?? [];
+        EmitRecordAccess(w, record, properties, types, schemaProperty, apache, flattened);
         if (apache)
         {
             ApacheSupport.EmitRecordMembers(w, types);
         }
 
         EmitCodec(w, name);
-        EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null);
+        EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null, flattened);
         UnionStructEmitter.EmitAll(w, unions, types);
         w.Close();
     }
@@ -1113,7 +1115,7 @@ public static class CSharpCodeGenerator
     /// <c>IAvroSpecificRecord</c>: field access by position, like Apache.Avro's <c>ISpecificRecord</c>. <c>Put</c> checks
     /// the value's type and names the field in its error. Uses only C# 7.3 syntax.
     /// </summary>
-    private static void EmitRecordAccess(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache)
+    private static void EmitRecordAccess(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, IReadOnlyList<DeclaredFlattened> flattened)
     {
         const string Interface = "global::AvroSharp.Serialization.IAvroSpecificRecord";
         var count = record.Fields.Count.ToString(CultureInfo.InvariantCulture);
@@ -1130,7 +1132,9 @@ public static class CSharpCodeGenerator
         {
             w.Line($"case {Int(i)}:");
             w.Indent();
-            w.Line($"return this.{properties[i]}{(types.StructOf(record.Fields[i].Schema) is not null ? ".Value" : string.Empty)};");
+            // A flattened member may be null: its fields read as null then.
+            var property = flattened.Count == 0 ? properties[i] : properties[i].ReplaceOrdinal(".", "?.");
+            w.Line($"return this.{property}{(types.StructOf(record.Fields[i].Schema) is not null ? ".Value" : string.Empty)};");
             w.Outdent();
         }
 
@@ -1141,14 +1145,15 @@ public static class CSharpCodeGenerator
         w.Close();
         w.Close();
 
-        EmitPut(w, record, properties, types, schemaProperty, apache, invalid);
+        EmitPut(w, record, properties, types, schemaProperty, apache, invalid, flattened);
     }
 
-    private static void EmitPut(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, string invalid)
+    private static void EmitPut(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, string invalid, IReadOnlyList<DeclaredFlattened> flattened)
     {
         w.Line();
         w.Line("/// <summary>Sets the value of the field at a position in the schema; the value must have the field's C# type.</summary>");
         w.Open($"public void Put(int fieldPos, {types.Nullable("object")} fieldValue)");
+        EmitFlattenedValues(w, "this", flattened);
         w.Open("switch (fieldPos)");
         for (var i = 0; i < properties.Length; i++)
         {
@@ -1189,23 +1194,25 @@ public static class CSharpCodeGenerator
             return $"{unionStruct.Type}.TryFromValue(fieldValue, out var {variable}) ? {variable} : throw {Support}.PutTypeMismatch(fieldValue, {schemaProperty}, {Int(position)}, {CSharpNames.Literal(unionDisplay)})";
         }
 
+        var declaredType = types.DeclaredUnionType(schema);
         if (schema is UnionSchema union)
         {
             var (nullIndex, others) = TypeMapper.Classify(union);
-            if (others.Count != 1)
+            if (others.Count != 1 && declaredType is null)
             {
                 // object?: any value; the union branch is checked when writing.
                 return "fieldValue";
             }
 
             nullable = nullIndex >= 0;
-            schema = union.Branches[others[0]];
+            schema = declaredType is null ? union.Branches[others[0]] : schema;
         }
 
-        var type = types.TypeOf(schema);
+        // A base class of the union's branches (#270) is a reference type; the branch is checked when writing.
+        var type = declaredType ?? types.TypeOf(schema);
         var display = type.ReplaceOrdinal("global::", string.Empty) + (nullable ? "?" : string.Empty);
         var mismatch = $"throw {Support}.PutTypeMismatch(fieldValue, {schemaProperty}, {Int(position)}, {CSharpNames.Literal(display)})";
-        var converted = types.IsValueType(schema)
+        var converted = declaredType is null && types.IsValueType(schema)
             ? $"fieldValue is {type} {variable} ? {variable} : {mismatch}"
             : $"fieldValue as {type} ?? {mismatch}";
         if (apache && schema is EnumSchema)
@@ -1223,7 +1230,7 @@ public static class CSharpCodeGenerator
         }
 
         return nullable
-            ? $"fieldValue == null ? ({(types.IsValueType(schema) ? type + "?" : types.Nullable(type))})null : {converted}"
+            ? $"fieldValue == null ? ({(declaredType is null && types.IsValueType(schema) ? type + "?" : types.Nullable(type))})null : {converted}"
             : converted;
     }
 
@@ -1244,12 +1251,23 @@ public static class CSharpCodeGenerator
     /// The serializers: each field in schema order, with the record depth checked on entry. Records with more than
     /// <see cref="FieldsPerMethod"/> fields are split into chunk methods.
     /// </summary>
-    private static void EmitRecordCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, bool hooks)
+    private static void EmitRecordCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
     {
         var chunks = Chunks(record.Fields.Count);
-        EmitWriteCore(w, record, name, properties, emitter, chunks, hooks);
-        EmitReadCore(w, record, name, properties, emitter, types, chunks, hooks);
-        EmitReadResolved(w, record, name, properties, emitter, chunks, hooks);
+        EmitWriteCore(w, record, name, properties, emitter, chunks, hooks, flattened);
+        EmitReadCore(w, record, name, properties, emitter, types, chunks, hooks, flattened);
+        EmitReadResolved(w, record, name, properties, emitter, chunks, hooks, flattened);
+    }
+
+    // A flattened member (#270) holds its fields, so readers and Put give it a value when it has none.
+    private static void EmitFlattenedValues(CodeWriter w, string target, IReadOnlyList<DeclaredFlattened> flattened)
+    {
+        foreach (var member in flattened)
+        {
+            w.Open($"if ({target}.{member.Path} == null)");
+            w.Line($"{target}.{member.Path} = new {member.Type}();");
+            w.Close();
+        }
     }
 
     /// <summary>
@@ -1269,7 +1287,7 @@ public static class CSharpCodeGenerator
         w.Line("partial void OnDeserialized();");
     }
 
-    private static void EmitWriteCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, bool hooks)
+    private static void EmitWriteCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
     {
         w.Line();
         w.Line(NonUserCode);
@@ -1277,6 +1295,12 @@ public static class CSharpCodeGenerator
         w.Open($"if (depth > {Support}.MaxDepth)");
         w.Line($"throw {Support}.WriteTooDeep();");
         w.Close();
+        foreach (var member in flattened)
+        {
+            w.Open($"if (value.{member.Path} == null)");
+            w.Line($"throw {Support}.FlattenedValueMissing({CSharpNames.Literal(name + "." + member.Path.ReplaceOrdinal("@", string.Empty))});");
+            w.Close();
+        }
         if (hooks)
         {
             w.Line("value.OnSerializing();");
@@ -1307,7 +1331,7 @@ public static class CSharpCodeGenerator
         }
     }
 
-    private static void EmitReadCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, List<(int Start, int End)> chunks, bool hooks)
+    private static void EmitReadCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
     {
         w.Line();
         w.Line("/// <summary>Reads a value into <paramref name=\"reuse\"/> (its collections and records are filled again), or into a new instance.</summary>");
@@ -1318,6 +1342,7 @@ public static class CSharpCodeGenerator
         w.Close();
         w.Line();
         w.Line($"var value = reuse ?? new {name}(default({Generated}.AvroUninitialized));");
+        EmitFlattenedValues(w, "value", flattened);
         if (chunks.Count == 1)
         {
             ReadFields(w, record, properties, emitter, 0, record.Fields.Count);
@@ -1383,7 +1408,7 @@ public static class CSharpCodeGenerator
     /// reader property directly (<c>ReadField</c>), promoted or remapped (<c>ReadPromoted</c>) or, for other
     /// differences, transcoded and then read; the reader fields the writer lacks take their defaults.
     /// </summary>
-    private static void EmitReadResolved(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, bool hooks)
+    private static void EmitReadResolved(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
     {
         var promotions = Enumerable.Range(0, record.Fields.Count)
             .Select(i => (Field: i, Conversions: emitter.ResolvedConversions(record.Fields[i].Schema)))
@@ -1398,6 +1423,7 @@ public static class CSharpCodeGenerator
         w.Close();
         w.Line();
         w.Line($"var value = new {name}(default({Generated}.AvroUninitialized));");
+        EmitFlattenedValues(w, "value", flattened);
         w.Open("for (var step = 0; step < plan.StepCount; step++)");
         if (record.Fields.Count == 0)
         {

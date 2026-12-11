@@ -88,3 +88,9 @@ static AvroSharp.Serialization.AvroNanoTimestamp.operator >=(AvroSharp.Serializa
 AvroSharp.Serialization.AvroDecimal.ToDecimal() -> decimal
 static AvroSharp.Serialization.AvroDecimal.FromDecimal(decimal value) -> AvroSharp.Serialization.AvroDecimal
 static AvroSharp.Serialization.Generated.AvroGeneratedCode.UnionValueMissing(string! field) -> AvroSharp.AvroException!
+AvroSharp.Serialization.AvroDerivedTypeAttribute
+AvroSharp.Serialization.AvroDerivedTypeAttribute.AvroDerivedTypeAttribute(System.Type! derivedType) -> void
+AvroSharp.Serialization.AvroDerivedTypeAttribute.DerivedType.get -> System.Type!
+AvroSharp.Serialization.AvroFlattenAttribute
+AvroSharp.Serialization.AvroFlattenAttribute.AvroFlattenAttribute() -> void
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.FlattenedValueMissing(string! member) -> AvroSharp.AvroException!

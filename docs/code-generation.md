@@ -360,6 +360,7 @@ So [`AvroSerializer`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.S
 | `byte[]` with `[AvroFixed(size)]` | `fixed` |
 | `long`, `int` or `string` with `[AvroLogicalType("timestamp-millis")]` (and the others) | that logical type, with the raw value kept (`"avrosharp.logicalType": "raw"`), for values .NET's types can't hold |
 | `object` with `[AvroUnion(typeof(A), typeof(B))]` | a union of those records (`null` first when the member is `object?`) |
+| a base class or interface with `[AvroDerivedType(typeof(A))]`, `[AvroDerivedType(typeof(B))]` | a union of those records. See [class hierarchies](#class-hierarchies-as-unions). |
 | a type of yours with `[AvroConverter(typeof(C))]`, or that `[assembly: AvroLogicalTypeConverter]` converts | the converter's `TAvro`, through the converter. See [converters](#converters-for-logical-types). |
 
 **Other attributes:**
@@ -367,6 +368,50 @@ So [`AvroSerializer`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.S
 - `[AvroAlias]`: names from earlier versions.
 - `[AvroDoc]`: a `doc`. The XML `<summary>` is used when the project builds documentation.
 - `[AvroFieldPosition(n)]`: a field's position, needed only when the fields are declared in more than one file of a partial type. (Avro's own `"order"` is a field's sort order, something else.)
+
+### Class hierarchies as unions
+
+`[AvroDerivedType]` on a base class or interface lists its derived `[AvroSerializable]` types, like System.Text.Json's `[JsonDerivedType]`. Each member of the base type is then a union of those records, in the order of the attributes. That covers the member itself, a nullable one (with `null` first), and a list's items or a dictionary's values. A value is written as the branch of its runtime type, and read as the type its branch names. The base needs no `[AvroSerializable]` of its own, and its members are fields of each derived record, first.
+
+```csharp
+[AvroDerivedType(typeof(Card))]
+[AvroDerivedType(typeof(Cash))]
+public abstract class Payment { public int Cents { get; set; } }
+
+[AvroSerializable] public partial class Card : Payment { public string Number { get; set; } = ""; }
+[AvroSerializable] public partial class Cash : Payment { }
+
+[AvroSerializable] public partial class Order
+{
+    public Payment Payment { get; set; } = new Cash();   // ["Card", "Cash"]
+    public Payment? Refund { get; set; }                 // ["null", "Card", "Cash"]
+    public List<Payment> Splits { get; set; } = [];      // {"type": "array", "items": ["Card", "Cash"]}
+
+    [AvroUnion(typeof(Cash))] public Payment Takings { get; set; } = new Cash();   // ["Cash"]
+}
+```
+
+- **`[AvroUnion]` on a member of a base type** lists that member's own branches, instead of the base's list.
+- **A value of a type that isn't listed** is an error when writing, as it is for an `object` union.
+- **A type listed after one it derives from** is an error (AVROGEN110). The value would be written as the earlier type, so list the more derived type first.
+
+### Flattening a member: `[AvroFlatten]`
+
+`[AvroFlatten]` on a member whose type is an `[AvroSerializable]` class puts that type's fields into the record, in the member's place, instead of a field that holds a nested record. It works like avro-rs's `#[avro(flatten)]`. The fields keep their names, as the flattened type gives them (`[AvroName]`, `FieldNames`), and flattening nests.
+
+```csharp
+[AvroSerializable] public partial class Audit { public string CreatedBy { get; set; } = ""; public DateTimeOffset CreatedAt { get; set; } }
+
+[AvroSerializable] public partial class Document
+{
+    public string Title { get; set; } = "";
+    [AvroFlatten] public Audit Audit { get; set; } = new();   // fields: Title, CreatedBy, CreatedAt
+}
+```
+
+- **Not nullable:** the member may not be nullable. Writing a value whose flattened member is `null` throws.
+- **Readers** create the member with its type's parameterless constructor, which must be accessible, when the member is `null`.
+- **Two fields with one name** are an error (AVROGEN105). So is an attribute that describes the member's own field, such as `[AvroName]` or `[AvroDefault]` (AVROGEN112). Put those on the flattened type's members.
 
 **Not yet supported** (each is an error that says so): `init`-only members, primary constructors, types nested in other types, generic types, and narrow integer types such as `short`. [The design](design.md#655-scope-of-the-first-version-and-what-comes-later) lists what comes later.
 
@@ -404,7 +449,7 @@ The `[AvroSerializable]` generator reports these at the code. On an error, the t
 | AVROGEN107 | Error | The type is generic, or nested in another type. |
 | AVROGEN108 | Error | The type has a primary constructor. |
 | AVROGEN109 | Error | The fields are declared in more than one file without `[AvroFieldPosition(n)]` on each. |
-| AVROGEN110 | Error | `[AvroUnion]` is not on an `object` member, or lists a type that is not a class. |
+| AVROGEN110 | Error | `[AvroUnion]` is not on an `object` member or a member of a base type of its branches. Or a union's list (`[AvroUnion]`, or a base's `[AvroDerivedType]`) has a type that is not an `[AvroSerializable]` class deriving from the member's type, has one type twice, or has a type after one it derives from. |
 | AVROGEN111 | Error | A member uses a class that is not `[AvroSerializable]`, or whose attribute has errors. |
 | AVROGEN112 | Error | An Avro attribute doesn't apply to the member it's on, so the schema would not be the one it asks for. |
 | AVROGEN113 | Error | Two C# types define the same Avro name. |
@@ -414,6 +459,7 @@ The `[AvroSerializable]` generator reports these at the code. On an error, the t
 | AVROGEN117 | Error | A member has the name of one the generator adds, such as `Schema` or `Write`. |
 | AVROGEN118 | Error | Code generation failed; the message says why. |
 | AVROGEN119 | Error | A member's converter (`[AvroConverter]`, or `[assembly: AvroLogicalTypeConverter]` for its type) doesn't fit: it isn't a struct, doesn't implement `IAvroConverter<,>` once, converts another type, or converts from a type that isn't an Avro primitive, `byte[]` or a built-in logical type. |
+| AVROGEN120 | Error | `[AvroFlatten]` is on a member that is nullable, is not of an `[AvroSerializable]` class, would flatten a type into itself, or whose type has no accessible parameterless constructor. |
 
 ## Requirements
 

@@ -403,7 +403,9 @@ This covers `AvroSerializer`, `AvroFileReader.Open<T>`, `AvroMessageReader.Creat
 | `[AvroFixed(size)]` with `Name` | `byte[]` member | A `fixed` type instead of `bytes`. The `Name` defaults to the member's name; the size is checked when writing. |
 | `[AvroLogicalType("timestamp-millis")]` | `DateTimeOffset`, `DateTime`, `TimeOnly`, `TimeSpan`, `DateOnly`, `long`, `int` or `string` member | Another logical type than the default for the member's type (§6.5.3). On a raw `long`, `int` or `string` it annotates the value, which the member keeps (`"avrosharp.logicalType": "raw"`). |
 | `[AvroConverter(typeof(C))]` | a member of the converter's `TValue`, or a list or dictionary of it | Reads and writes the value through the converter, as its `TAvro` (1.3.0, #268). `[assembly: AvroLogicalTypeConverter]` does it for every member of a type. |
-| `[AvroUnion(typeof(A), typeof(B), …)]` | property of type `object`, or of an abstract base class of the listed types | A union of the listed record types (and `null` when the member is nullable). Written by the value's runtime type, as `object?` unions are today. |
+| `[AvroUnion(typeof(A), typeof(B), …)]` | property of type `object`, or of a base class or interface of the listed types | A union of the listed record types (and `null` when the member is nullable). Written by the value's runtime type, as `object?` unions are today. On a base type since 1.3.0 (#270). |
+| `[AvroDerivedType(typeof(A))]` | a base class or interface, once per derived type | Every member of the base type (also nullable, and a list's or dictionary's values) is a union of the listed types, in order, as with `[AvroUnion]` (1.3.0, #270). |
+| `[AvroFlatten]` | a member of an `[AvroSerializable]` class | The class's fields go into the record in the member's place, as avro-rs's `#[avro(flatten)]` (1.3.0, #270). |
 | `[AvroEnumDefault]` | an enum member | The enum's `default` symbol, for readers that meet an unknown symbol. |
 | `[AvroFieldPosition(n)]` | property, field | The field's position (Avro's own `"order"` is the sort order), needed only when the fields are declared in more than one part of a partial type (see "Field order" below). |
 
@@ -489,7 +491,7 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - **`init`-only members** are an error (AVROGEN115). The readers assign properties after construction, and `IAvroReadable` refills an instance.
 - **Types nested in other types** are an error (AVROGEN107). Enums may be nested.
 - **Enum values** must be 0, 1, 2 and so on (AVROGEN116).
-- **`[AvroUnion]`** goes on `object` members only, not on a base class.
+- **`[AvroUnion]`** went on `object` members only. 1.3.0 added base classes and `[AvroDerivedType]` (#270).
 - **Constructors:** a type that declares no constructors gets the public parameterless one back. Declaring the readers' private constructor would otherwise remove the implicit one.
 - **Member names** that the generator adds (`Schema`, `Write`, `Read` and the others) are an error on the type (AVROGEN117).
 
@@ -497,11 +499,11 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - positional records, `init`-only members and constructor binding;
 - nested types;
 - enums with any values, mapped by name;
-- `[AvroUnion]` on a base class;
+- ~~`[AvroUnion]` on a base class~~ (1.3.0, #270, with `[AvroDerivedType]` and `[AvroFlatten]`);
 - `T[]` and collection interfaces;
 - structs;
 - narrower integer types with `[AvroType]`;
-- class hierarchies as unions in avro-rs's other representations (overlaps with #14);
+- class hierarchies as unions in avro-rs's other representations, internally tagged or tag and content (the union of records is in 1.3.0, #270);
 - `with`/converters (#119);
 - `avrosharp schema from-type` (#33).
 
@@ -515,7 +517,7 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - AVROGEN107: a generic type, or one nested in another type.
 - AVROGEN108: a primary constructor.
 - AVROGEN109: field order is ambiguous across partial declarations.
-- AVROGEN110: `[AvroUnion]` doesn't fit the member's type.
+- AVROGEN110: `[AvroUnion]` or `[AvroDerivedType]` doesn't fit the member's type.
 - AVROGEN111: a referenced class is not `[AvroSerializable]`.
 - AVROGEN112: an attribute on a member type it doesn't apply to.
 - AVROGEN113: a schema name collision.
@@ -525,6 +527,7 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - AVROGEN117: a member with the name of a member the generator adds.
 - AVROGEN118: code generation failed (an internal error, with the message).
 - AVROGEN119: a member's converter doesn't fit it (1.3.0, #268).
+- AVROGEN120: `[AvroFlatten]` doesn't fit the member (1.3.0, #270).
 
 All are errors. AVROGEN112 was a warning in the design, but a misapplied attribute silently changes the schema, and an error can become a warning later without breaking builds, not the other way round.
 

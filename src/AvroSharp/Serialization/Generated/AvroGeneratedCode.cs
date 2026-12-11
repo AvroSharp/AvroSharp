@@ -132,6 +132,11 @@ public static partial class AvroGeneratedCode
     public static AvroException UnionValueMissing(string field) =>
         new($"Field '{field}': its union has no value, and no null branch.");
 
+    /// <summary>Creates the error for a <see langword="null"/> member whose fields are flattened into its record.</summary>
+    /// <param name="member">The member, as <c>Record.Member</c>.</param>
+    public static AvroException FlattenedValueMissing(string member) =>
+        new($"Member '{member}' is null, but its fields are flattened into the record, so it must have a value.");
+
     /// <summary>Creates the error for a <see langword="null"/> in a field whose schema does not allow null.</summary>
     /// <param name="field">The field, as <c>Record.field</c>.</param>
     public static AvroException NullValue(string field) =>

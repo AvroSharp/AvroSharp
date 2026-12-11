@@ -309,7 +309,12 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
         var (nullIndex, others) = TypeMapper.Classify(union);
         var n = _next++;
-        if (others.Count == 0)
+        if (types.DeclaredUnionType(union) is not null)
+        {
+            // A base class of the branches: chosen by the value's runtime type, even with one branch.
+            WriteObjectUnion(w, union, expression, field, nullIndex, others, n);
+        }
+        else if (others.Count == 0)
         {
             w.Line($"writer.WriteUnionIndex({Int(nullIndex)});");
         }

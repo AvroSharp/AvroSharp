@@ -215,8 +215,10 @@ public sealed class AvroLogicalTypeConverterAttribute : Attribute
 }
 
 /// <summary>
-/// Makes an <see cref="object"/> member a union of the given <see cref="AvroSerializableAttribute">serializable</see>
-/// types (and <c>null</c> when the member is nullable). A value is written as the branch of its runtime type.
+/// Makes an <see cref="object"/> member, or a member of a base type of the given types, a union of the given
+/// <see cref="AvroSerializableAttribute">serializable</see> types (and <c>null</c> when the member is nullable). A
+/// value is written as the branch of its runtime type. On a member of a base type, it takes the place of the base's
+/// <see cref="AvroDerivedTypeAttribute"/> list.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
 public sealed class AvroUnionAttribute : Attribute
@@ -227,6 +229,33 @@ public sealed class AvroUnionAttribute : Attribute
 
     /// <summary>Gets the branches' types.</summary>
     public Type[] Types { get; }
+}
+
+/// <summary>
+/// Lists a derived type of a class or interface, like System.Text.Json's <c>[JsonDerivedType]</c>: an
+/// <see cref="AvroSerializableAttribute"/> type's member of this type (or a nullable one, or a list or dictionary of
+/// it) is a union of the listed types, in the order of the attributes. A value is written as the branch of its runtime
+/// type. The base needs no <see cref="AvroSerializableAttribute"/> of its own.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Interface, AllowMultiple = true, Inherited = false)]
+public sealed class AvroDerivedTypeAttribute : Attribute
+{
+    /// <summary>Initializes a new instance of the <see cref="AvroDerivedTypeAttribute"/> class.</summary>
+    /// <param name="derivedType">An <see cref="AvroSerializableAttribute"/> class that derives from the type, or implements it.</param>
+    public AvroDerivedTypeAttribute(Type derivedType) => DerivedType = derivedType;
+
+    /// <summary>Gets the derived type.</summary>
+    public Type DerivedType { get; }
+}
+
+/// <summary>
+/// Puts the fields of a member's <see cref="AvroSerializableAttribute">serializable</see> type into the record, in the
+/// member's place, instead of a field holding a nested record. The member may not be nullable; readers create its
+/// value with the type's parameterless constructor when the member is <see langword="null"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class AvroFlattenAttribute : Attribute
+{
 }
 
 /// <summary>Marks the enum member that is the enum's <c>default</c>: the symbol a reader gives a symbol it doesn't know.</summary>
