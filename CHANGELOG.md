@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **AvroSharp.Tool:**
+  - `avrosharp datum tojson` and `datum fromjson`: values in the Avro binary encoding without a container file, such as a Kafka message's payload, to and from the Avro JSON encoding, as avro-tools `fragtojson` and `jsontofrag` do (#271). `--framing single-object|confluent` reads and writes single-object encoding's header (checking its fingerprint) or Confluent's (with `--schema-id`); `--schema-json` takes the schema inline.
+  - `avrosharp file totext` and `file fromtext`: lines of text to and from a container file of `"bytes"`, as avro-tools `totext` and `fromtext` do (#271). Unlike avro-tools, `fromtext` keeps a last line that has no line end.
+  - `avrosharp file cat --samplerate`: writes that share of the objects, picked as avro-tools `cat` picks them (#271).
+
 ### Security
 - Dependencies: on .NET Standard (so .NET Framework), System.Text.Json moves from 10.0.15 to 10.0.16, which fixes two denial-of-service vulnerabilities (CVE-2026-128145, GHSA-jhxf-6qff-p2jg; CVE-2026-136570, GHSA-mr7c-36pq-2g89). System.Diagnostics.DiagnosticSource, Microsoft.Bcl.AsyncInterfaces, System.Threading.Channels and System.IO.Hashing move to 10.0.16 with it. On .NET 8 and later, System.Text.Json comes with the runtime: install its latest patch.
 

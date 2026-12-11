@@ -1,6 +1,6 @@
 # The avrosharp command-line tool
 
-`avrosharp` ([AvroSharp.Tool](https://www.nuget.org/packages/AvroSharp.Tool)) generates C# from Avro schema files, prints schemas' canonical forms and fingerprints, checks schema compatibility, and works with container files: JSON to and from Avro, concatenation, recompression, random data and repair. It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
+`avrosharp` ([AvroSharp.Tool](https://www.nuget.org/packages/AvroSharp.Tool)) generates C# from Avro schema files, prints schemas' canonical forms and fingerprints, checks schema compatibility, works with container files (JSON and text to and from Avro, concatenation, sampling, recompression, random data and repair), and converts single binary-encoded values, such as Kafka messages, to and from JSON. It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
 
 On this page:
 - [Install](#install)
@@ -9,6 +9,7 @@ On this page:
 - [schema fingerprint](#schema-fingerprint)
 - [schema compat](#schema-compat)
 - [file: container files](#file-container-files)
+- [datum: values without a container](#datum-values-without-a-container)
 - [Errors and exit codes](#errors-and-exit-codes)
 - [In a build or CI](#in-a-build-or-ci)
 - [Coming from avrogen](#coming-from-avrogen)
@@ -170,29 +171,58 @@ The `file` commands work with Avro object container files (`.avro`), as Apache A
 |---|---|
 | `file tojson <file>` | Prints the values in the Avro JSON encoding, one per line, as avro-tools prints them. `--pretty` indents each value; `--reader-schema s.avsc` resolves them to another schema version. |
 | `file fromjson <json> -s s.avsc -o out.avro` | Writes JSON values (as `tojson` prints them, one after another) to a file. |
+| `file totext <file>` | Writes the values of a file whose schema is `"bytes"` as lines: each value's bytes as they are, then the platform's line separator, as avro-tools does. `-o out.txt` writes a file instead of standard output. |
+| `file fromtext <text> -o out.avro` | Writes each line of a text file as a `"bytes"` value. A line ends at `\n`, `\r` or `\r\n`, which are not kept. Unlike avro-tools, which drops it, a last line without a line end is written too. |
 | `file getschema <file>` | Prints the file's schema. |
 | `file getmeta <file>` | Prints the header metadata, one `key<TAB>value` line per entry; `--key k` prints one value. |
 | `file count <file>...` | Prints the number of objects, from the blocks' counts, without decoding them. |
-| `file cat <file>... -o out.avro` | Writes the files' objects to one file. `--offset n` skips objects first, and `--limit n` stops after that many. |
+| `file cat <file>... -o out.avro` | Writes the files' objects to one file. `--offset n` skips objects first, and `--limit n` stops after that many. `--samplerate r` (0 to 1) writes that share of them, spread evenly, as avro-tools picks them: the first after the offset, then one each time the rate adds up to a whole one, so `0.5` writes the 1st, 2nd, 4th, 6th... and `0` only the first. `--limit` counts the objects written. |
 | `file concat <file>... -o out.avro` | Concatenates files of one schema block by block, without decoding: blocks of the first file's codec are copied byte for byte, and other blocks are recompressed. The output has the first file's codec and metadata. |
 | `file recodec <file> -c zstandard -o out.avro` | Writes the blocks with another codec, keeping the metadata. |
 | `file random -s s.avsc -n 1000 -o out.avro` | Writes random objects of a schema ([`AvroRandomData`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Generic.AvroRandomData.html)); `--seed` repeats them. |
 | `file repair <file> -o out.avro` | Copies the blocks of a damaged file that read whole, skipping the rest up to the next sync marker, and reports what it kept and skipped. |
 
-The commands that write files take `-c`/`--codec` (`null`, `deflate`, `snappy`, `zstandard` or `zstd`, `bzip2`, `xz`) and `-l`/`--level`. `fromjson`, `recodec` and `random` write `null` by default, and `cat` the first file's codec. Each codec has its own default level; unlike avro-tools, `xz` needs no `--level`.
+The commands that write files take `-c`/`--codec` (`null`, `deflate`, `snappy`, `zstandard` or `zstd`, `bzip2`, `xz`) and `-l`/`--level`. `fromjson`, `fromtext`, `recodec` and `random` write `null` by default, and `cat` the first file's codec. Each codec has its own default level; unlike avro-tools, `xz` needs no `--level`.
 
 ```shell
 avrosharp file tojson events.avro | head
 avrosharp file recodec events.avro --codec zstandard -o events.zst.avro
 avrosharp file concat 2026-11-*.avro -o november.avro
 avrosharp file random --schema order.avsc --count 10000 --seed 1 -o orders.avro
+avrosharp file cat events.avro --samplerate 0.01 -o sample.avro       # about 1 in 100
+avrosharp file fromtext access.log -c zstd -o access.avro
 ```
 
 The files `fromjson`, `cat`, `concat`, `recodec`, `random` and `repair` write are read by Java's avro-tools 1.12.2. Its `tojson` prints the same text as `file tojson`, but for bytes and fixed values: Java writes their characters as they are, and AvroSharp escapes those outside ASCII (`ÿ`). Both read back as the same values.
 
+## datum: values without a container
+
+The `datum` commands convert values in the Avro binary encoding that aren't in a container file, such as a Kafka message's payload or a file of single-object encoded messages, to and from the Avro JSON encoding. They are avro-tools' `fragtojson` and `jsontofrag`, and use [`GenericDatumReader`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Generic.GenericDatumReader.html), `GenericDatumWriter`, and their JSON counterparts.
+
+```shell
+avrosharp datum tojson payload.bin --schema user.avsc                          # as avro-tools fragtojson --no-pretty
+avrosharp datum tojson message.bin --schema user.avsc --framing confluent --pretty
+avrosharp datum fromjson user.json --schema-json '"string"' -o payload.bin       # as avro-tools jsontofrag
+avrosharp datum fromjson user.json --schema user.avsc --framing confluent --schema-id 42 > message.bin
+```
+
+| Command | What it does |
+|---|---|
+| `datum tojson <input> -s s.avsc` | Reads binary values one after another until the input ends, and prints each in the Avro JSON encoding on a line. `--pretty` indents them (avro-tools' `fragtojson` indents unless `--no-pretty` is given). |
+| `datum fromjson <json> -s s.avsc` | Reads JSON values one after another, and writes each in the binary encoding, back to back, to standard output or to `-o file`. |
+
+| Option | Meaning |
+|---|---|
+| `-s`, `--schema <file>` | The schema file. |
+| `--schema-json <json>` | The schema itself, as avro-tools' inline schema argument. One of `--schema` and `--schema-json` is required. |
+| `-f`, `--framing none\|single-object\|confluent` | The header before each value. `none` (default): values back to back. `single-object`: [single-object encoding](https://avro.apache.org/docs/1.12.0/specification/#single-object-encoding)'s `C3 01` and the schema's 8-byte CRC-64 fingerprint ([`AvroMessage`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Messages.AvroMessage.html)); `tojson` fails when the fingerprint isn't the schema's. `confluent`: Confluent Schema Registry's zero byte and 4-byte big-endian schema ID ([`AvroRegistryFraming.Confluent`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Messages.AvroRegistryFraming.html)); `tojson` skips the ID without checking it. |
+| `--schema-id <id>` | `fromjson`: the ID that `--framing confluent` writes (required with it). |
+
+Data that ends inside a value or header, or that the schema can't read, fails with the number of the value (or message) and the byte it starts at, such as `error: Value 2 (at byte 5): Unexpected end of Avro data...`. An empty input has no values: `tojson` prints nothing, where avro-tools prints an empty line. The input is read whole before it is converted.
+
 ## Errors and exit codes
 
-Schema errors are reported in the compiler's format, `path(line,column): error AVROGEN001: message`, so editors and CI logs link them to the schema. The `file` commands report theirs as `error: message`. A file a command writes appears only when it succeeds: an existing file is replaced then, and left as it was when the command fails.
+Schema errors are reported in the compiler's format, `path(line,column): error AVROGEN001: message`, so editors and CI logs link them to the schema. The `file` and `datum` commands report theirs as `error: message`. A file a command writes appears only when it succeeds: an existing file is replaced then, and left as it was when the command fails.
 
 | Exit code | Meaning |
 |---|---|
@@ -202,7 +232,7 @@ Schema errors are reported in the compiler's format, `path(line,column): error A
 | 3 | `schema compat`: partially compatible. The reader can be created, but some values can't be read. |
 | 4 | `schema compat`: incompatible, or warnings with `--warnings-as-errors`. |
 
-Errors go to standard error; results and informational messages go to standard output, except that `file repair` reports what it kept, and `file random` the seed it chose, on standard error, so standard output can carry the file (`-o -`). The `file` commands read their inputs once, from start to end, so an input can be `-` (a pipe): `fromjson` holds one JSON value at a time, `repair` one block, and the others what the reader buffers.
+Errors go to standard error; results and informational messages go to standard output, except that `file repair` reports what it kept, and `file random` the seed it chose, on standard error, so standard output can carry the file (`-o -`). The `file` commands read their inputs once, from start to end, so an input can be `-` (a pipe): `fromjson` holds one JSON value at a time, `repair` one block, and the others what the reader buffers. `datum tojson` reads its input whole, and `datum fromjson` one JSON value at a time.
 
 ## In a build or CI
 

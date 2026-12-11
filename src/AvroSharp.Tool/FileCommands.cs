@@ -17,6 +17,8 @@ internal static class FileCommands
         var command = new Command("file", "Read, write, convert and repair Avro object container files (.avro), as Apache Avro Java's avro-tools does.");
         command.Subcommands.Add(ToJson(actions));
         command.Subcommands.Add(FromJson(actions));
+        command.Subcommands.Add(ToText(actions));
+        command.Subcommands.Add(FromText(actions));
         command.Subcommands.Add(GetSchema(actions));
         command.Subcommands.Add(GetMeta(actions));
         command.Subcommands.Add(Count(actions));
@@ -57,6 +59,35 @@ internal static class FileCommands
         return command;
     }
 
+    private static Command ToText(FileActions actions)
+    {
+        var file = FileArgument();
+        var output = new Option<string>("--output", "-o")
+        {
+            Description = "The text file to write, or - for standard output (the default).",
+            DefaultValueFactory = _ => FileActions.Standard,
+        };
+        var command = new Command("totext", "Write the values of a file whose schema is \"bytes\" as lines of text, each followed by the platform's line separator, as avro-tools totext does.");
+        command.Arguments.Add(file);
+        command.Options.Add(output);
+        command.SetAction(result => actions.ToText(result.GetValue(file)!, result.GetValue(output)!));
+        return command;
+    }
+
+    private static Command FromText(FileActions actions)
+    {
+        var text = new Argument<string>("text") { Description = "A text file, or - for standard input." };
+        text.Validators.Add(result => InputFiles.RejectOptionLikeInputs(result, allowStandardInput: true));
+        var output = OutputOption();
+        var codec = new CodecOptions("null");
+        var command = new Command("fromtext", "Write each line of a text file as a value of a container file whose schema is \"bytes\", as avro-tools fromtext does. Lines end at \\n, \\r or \\r\\n, which are not kept; the bytes are copied as they are.");
+        command.Arguments.Add(text);
+        command.Options.Add(output);
+        codec.AddTo(command);
+        command.SetAction(result => actions.FromText(result.GetValue(text)!, result.GetValue(output)!, codec.Get(result)!));
+        return command;
+    }
+
     private static Command GetSchema(FileActions actions)
     {
         var file = FileArgument();
@@ -93,15 +124,28 @@ internal static class FileCommands
         var limit = new Option<long?>("--limit") { Description = "The most objects to write." };
         offset.Validators.Add(result => RejectNegative(result, result.GetValueOrDefault<long>()));
         limit.Validators.Add(result => RejectNegative(result, result.GetValueOrDefault<long?>() ?? 0));
+        var sampleRate = new Option<double>("--samplerate")
+        {
+            Description = "The share of objects to write, from 0 to 1, spread evenly, as avro-tools picks them: the first object after --offset, then one each time the rate adds up to a whole one. The default is 1, every object.",
+            DefaultValueFactory = _ => 1,
+        };
+        sampleRate.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<double>() is not (>= 0 and <= 1))
+            {
+                result.AddError("--samplerate must be from 0 to 1.");
+            }
+        });
         var output = OutputOption();
         var codec = new CodecOptions(defaultCodec: null);
-        var command = new Command("cat", "Write files' objects to one file, as avro-tools cat does. Without --offset, --limit and --codec, blocks are copied without decoding the objects.");
+        var command = new Command("cat", "Write files' objects to one file, as avro-tools cat does. Without --offset, --limit, --samplerate and --codec, blocks are copied without decoding the objects.");
         command.Arguments.Add(files);
         command.Options.Add(offset);
         command.Options.Add(limit);
+        command.Options.Add(sampleRate);
         command.Options.Add(output);
         codec.AddTo(command);
-        command.SetAction(result => actions.Cat(result.GetValue(files)!, result.GetValue(offset), result.GetValue(limit), result.GetValue(output)!, codec.Get(result)));
+        command.SetAction(result => actions.Cat(result.GetValue(files)!, result.GetValue(offset), result.GetValue(limit), result.GetValue(sampleRate), result.GetValue(output)!, codec.Get(result)));
         return command;
     }
 

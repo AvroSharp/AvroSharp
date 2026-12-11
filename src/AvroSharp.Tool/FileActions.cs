@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -12,8 +13,11 @@ using AvroSharp.Schemas;
 
 namespace AvroSharp.Tool;
 
-/// <summary>What the <c>file</c> commands do (<see cref="FileCommands"/> defines them). Each returns an exit code.</summary>
-internal sealed class FileActions(ToolConsole console)
+/// <summary>
+/// What the <c>file</c> and <c>datum</c> commands do (<see cref="FileCommands"/> and <see cref="DatumCommands"/> define
+/// them). Each returns an exit code.
+/// </summary>
+internal sealed partial class FileActions(ToolConsole console)
 {
     /// <summary>A file name that means standard input or output.</summary>
     public const string Standard = "-";
@@ -40,24 +44,70 @@ internal sealed class FileActions(ToolConsole console)
         using var input = OpenInput(jsonPath);
         using var output = OpenOutput(outputPath);
         using var writer = AvroFileWriter.CreateGeneric(output, schema, new AvroFileWriterOptions { Codec = codec, LeaveOpen = true });
+        ReadJsonValues(input, jsonReader, value => writer.Write(value));
+    });
 
-        // Values one after another, separated by whitespace, read a value at a time: the text is buffered until it holds
-        // a whole value, which a reader of just that value then reads.
-        var options = new JsonReaderOptions { MaxDepth = (8 * GenericDatumReaderOptions.DefaultMaxDepth) + 64 };
-        var text = new JsonText(input);
-        for (var number = 1; text.SkipWhitespace(); number++)
+    public int ToText(string file, string outputPath) => Run(() =>
+    {
+        using var input = OpenInput(file);
+        using var reader = AvroFileReader.OpenGeneric(input, options: s_readerOptions);
+        if (reader.WriterSchema is not { Type: AvroSchemaType.Bytes, LogicalType: null })
         {
-            try
+            throw new AvroException($"The file's schema is {reader.WriterSchema.ToJson()}, not \"bytes\": totext reads files of lines, as fromtext writes them.");
+        }
+
+        using var output = OpenOutput(outputPath);
+        // As avro-tools writes them: the platform's line separator.
+        var separator = OperatingSystem.IsWindows() ? "\r\n"u8.ToArray() : "\n"u8.ToArray();
+        foreach (var value in reader.ReadAll())
+        {
+            output.Write(value.AsBytes());
+            output.Write(separator);
+        }
+    });
+
+    public int FromText(string textPath, string outputPath, AvroCodec codec) => Run(() =>
+    {
+        using var input = OpenInput(textPath);
+        using var output = OpenOutput(outputPath);
+        using var writer = AvroFileWriter.CreateGeneric(output, AvroSchema.Bytes, new AvroFileWriterOptions { Codec = codec, LeaveOpen = true });
+
+        // A line ends at \n, \r or \r\n. Unlike avro-tools, which drops it, a last line without an end is kept.
+        var line = new ArrayBufferWriter<byte>();
+        var buffer = new byte[64 * 1024];
+        var afterReturn = false;
+        int read;
+        while ((read = input.Read(buffer)) > 0)
+        {
+            var span = buffer.AsSpan(0, read);
+            while (!span.IsEmpty)
             {
-                var length = text.NextValueLength(options);
-                var reader = new Utf8JsonReader(text.Data[..length], options);
-                writer.Write(jsonReader.Read(ref reader));
-                text.Consume(length);
+                if (afterReturn && span[0] == (byte)'\n')
+                {
+                    span = span[1..];
+                    afterReturn = false;
+                    continue;
+                }
+
+                afterReturn = false;
+                var end = span.IndexOfAny((byte)'\n', (byte)'\r');
+                if (end < 0)
+                {
+                    line.Write(span);
+                    break;
+                }
+
+                line.Write(span[..end]);
+                writer.Write(line.WrittenSpan.ToArray());
+                line.ResetWrittenCount();
+                afterReturn = span[end] == (byte)'\r';
+                span = span[(end + 1)..];
             }
-            catch (Exception ex) when (ex is AvroException or JsonException)
-            {
-                throw new AvroException($"Value {number}: {ex.Message}", ex);
-            }
+        }
+
+        if (line.WrittenCount > 0)
+        {
+            writer.Write(line.WrittenSpan.ToArray());
         }
     });
 
@@ -113,9 +163,9 @@ internal sealed class FileActions(ToolConsole console)
         AvroFile.Concat(output, inputs.Items, s_readerOptions);
     });
 
-    public int Cat(string[] files, long offset, long? limit, string outputPath, AvroCodec? codec)
+    public int Cat(string[] files, long offset, long? limit, double sampleRate, string outputPath, AvroCodec? codec)
     {
-        if (offset == 0 && limit is null && codec is null)
+        if (offset == 0 && limit is null && sampleRate >= 1 && codec is null)
         {
             return Concat(files, outputPath);
         }
@@ -134,6 +184,10 @@ internal sealed class FileActions(ToolConsole console)
             });
             var skip = offset;
             var left = limit ?? long.MaxValue;
+
+            // As avro-tools samples: the first object after the offset is written, then one each time the rate adds up
+            // to a whole one.
+            var sample = 1.0;
             for (var i = 0; i < files.Length && left > 0; i++)
             {
                 RequireSameSchema(readers.Items[i].WriterSchema, writer.Schema, files[i]);
@@ -145,6 +199,13 @@ internal sealed class FileActions(ToolConsole console)
                         continue;
                     }
 
+                    sample += sampleRate;
+                    if (sample < 1)
+                    {
+                        continue;
+                    }
+
+                    sample--;
                     writer.Write(value);
                     if (--left == 0)
                     {
@@ -198,6 +259,30 @@ internal sealed class FileActions(ToolConsole console)
         var report = FileRepair.Repair(input, output, s_readerOptions);
         console.Error.WriteLine(report);
     });
+
+    /// <summary>
+    /// Reads JSON values one after another, separated by whitespace, a value at a time: the text is buffered until it
+    /// holds a whole value, which a reader of just that value then reads.
+    /// </summary>
+    private static void ReadJsonValues(Stream input, GenericDatumJsonReader jsonReader, Action<AvroValue> write)
+    {
+        var options = new JsonReaderOptions { MaxDepth = (8 * GenericDatumReaderOptions.DefaultMaxDepth) + 64 };
+        var text = new JsonText(input);
+        for (var number = 1; text.SkipWhitespace(); number++)
+        {
+            try
+            {
+                var length = text.NextValueLength(options);
+                var reader = new Utf8JsonReader(text.Data[..length], options);
+                write(jsonReader.Read(ref reader));
+                text.Consume(length);
+            }
+            catch (Exception ex) when (ex is AvroException or JsonException)
+            {
+                throw new AvroException($"Value {number}: {ex.Message}", ex);
+            }
+        }
+    }
 
     /// <summary>JSON text read from a stream as far as it is needed: whitespace, and a whole value at a time.</summary>
     private sealed class JsonText(Stream stream)
