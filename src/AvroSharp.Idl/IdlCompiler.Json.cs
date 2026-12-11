@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace AvroSharp.Idl;
@@ -252,12 +253,9 @@ internal static class IdlJsonTypes
 
             if (element.TryGetProperty("fields", out var fields) && fields.ValueKind == JsonValueKind.Array)
             {
-                foreach (var field in fields.EnumerateArray())
+                foreach (var field in fields.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.Object && f.TryGetProperty("type", out _)))
                 {
-                    if (field.ValueKind == JsonValueKind.Object && field.TryGetProperty("type", out var type))
-                    {
-                        yield return type;
-                    }
+                    yield return field.GetProperty("type");
                 }
             }
         }

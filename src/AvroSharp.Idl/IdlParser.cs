@@ -710,16 +710,10 @@ internal static class IdlNumbers
             end--;
         }
 
-        ulong magnitude;
-        bool parsed;
-        if (end - start > 2 && text[start] == '0' && text[start + 1] is 'x' or 'X')
-        {
-            parsed = TryParseDigits(text, start + 2, end, 16, out magnitude);
-        }
-        else
-        {
-            parsed = TryParseDigits(text, start, end, end - start > 1 && text[start] == '0' ? 8 : 10, out magnitude);
-        }
+        var isHex = end - start > 2 && text[start] == '0' && text[start + 1] is 'x' or 'X';
+        var parsed = isHex
+            ? TryParseDigits(text, start + 2, end, 16, out var magnitude)
+            : TryParseDigits(text, start, end, end - start > 1 && text[start] == '0' ? 8 : 10, out magnitude);
 
         if (!parsed || magnitude > (negative ? 9223372036854775808UL : long.MaxValue))
         {
@@ -820,6 +814,6 @@ internal static class IdlNumbers
 
         var point = mantissa.AsSpan().IndexOf('.');
         var fraction = point < 0 ? 0 : mantissa.Length - point - 1;
-        return value * System.Math.Pow(2, exponent - (4 * fraction));
+        return value * System.Math.Pow(2, exponent - (4.0 * fraction));
     }
 }

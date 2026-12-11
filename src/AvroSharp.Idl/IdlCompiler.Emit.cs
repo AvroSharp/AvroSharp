@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -72,13 +73,7 @@ internal sealed partial class IdlCompiler
         foreach (var unit in _units)
         {
             var names = unit is IdlNamedSyntax declaration ? [declaration.FullName] : ((IdlJsonUnit)unit).Names;
-            foreach (var name in names)
-            {
-                if (seen.Add(name) && byName.TryGetValue(name, out var type))
-                {
-                    result.Add(type);
-                }
-            }
+            result.AddRange(names.Where(name => seen.Add(name) && byName.ContainsKey(name)).Select(name => byName[name]));
         }
 
         return result;

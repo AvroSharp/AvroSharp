@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -152,13 +153,10 @@ internal sealed class SchemaJsonWriter
         WriteProperties(protocol.Properties);
         _out.Name("types");
         _out.StartArray();
-        foreach (var type in protocol.Types)
+        // A type defined inside an earlier one is already written. (Where is lazy: each test sees the types written so far.)
+        foreach (var type in protocol.Types.Where(t => !_known.Contains(t.FullName)))
         {
-            // A type defined inside an earlier one is already written.
-            if (!_known.Contains(type.FullName))
-            {
-                WriteSchema(type, ns);
-            }
+            WriteSchema(type, ns);
         }
 
         _out.EndArray();

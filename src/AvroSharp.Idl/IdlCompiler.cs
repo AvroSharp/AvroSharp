@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using AvroSharp.Schemas;
 
@@ -153,12 +154,9 @@ internal sealed partial class IdlCompiler : IDisposable
         try
         {
             protocol = AvroProtocol.Parse(text, _importParser.Options);
-            foreach (var type in protocol.Types)
+            foreach (var type in protocol.Types.Where(t => !_importParser.NamedSchemas.ContainsKey(t.FullName)))
             {
-                if (!_importParser.NamedSchemas.ContainsKey(type.FullName))
-                {
-                    _importParser.AddNamedSchemas(type);
-                }
+                _importParser.AddNamedSchemas(type);
             }
         }
         catch (AvroSchemaException ex)
@@ -225,12 +223,12 @@ internal sealed partial class IdlCompiler : IDisposable
         {
             if (directory is not null)
             {
-                candidates.Add(Path.Combine(directory, import.Location));
+                candidates.Add(Path.Join(directory, import.Location));
             }
 
             foreach (var importDirectory in _options.ImportDirectories)
             {
-                candidates.Add(Path.Combine(importDirectory, import.Location));
+                candidates.Add(Path.Join(importDirectory, import.Location));
             }
         }
 
