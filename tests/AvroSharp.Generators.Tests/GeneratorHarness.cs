@@ -55,20 +55,20 @@ internal static class GeneratorHarness
         ["CS1702"] = ReportDiagnostic.Suppress,
     };
 
-    public static GeneratorDriver CreateDriver(IEnumerable<(string Path, string Text)> files, string? avroSharpNamespace = null, string? logicalTypes = null, bool apacheCompatible = false, LanguageVersion languageVersion = LanguageVersion.Latest, string? propertyNames = null, string[]? preprocessorSymbols = null) =>
+    public static GeneratorDriver CreateDriver(IEnumerable<(string Path, string Text)> files, string? avroSharpNamespace = null, string? logicalTypes = null, bool apacheCompatible = false, LanguageVersion languageVersion = LanguageVersion.Latest, string? propertyNames = null, string[]? preprocessorSymbols = null, string? unionTypes = null) =>
         CSharpGeneratorDriver.Create(
             [new SchemaFileGenerator().AsSourceGenerator()],
             files.Select(f => (AdditionalText)new InMemoryText(f.Path, f.Text)),
             new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols ?? []),
-            new Options(Properties(avroSharpNamespace, logicalTypes, apacheCompatible, propertyNames)),
+            new Options(Properties(avroSharpNamespace, logicalTypes, apacheCompatible, propertyNames, unionTypes)),
             new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
 
     /// <summary>Runs the generator; returns the generated sources, the generator's diagnostics and the compiler's.</summary>
     public static (ImmutableArray<GeneratedSourceResult> Sources, ImmutableArray<Diagnostic> GeneratorDiagnostics, ImmutableArray<Diagnostic> CompileDiagnostics)
-        Run(IEnumerable<(string Path, string Text)> files, string? avroSharpNamespace = null, bool referenceAvroSharp = true, string? logicalTypes = null, bool apacheCompatible = false, bool referenceApache = false, LanguageVersion languageVersion = LanguageVersion.Latest, string? propertyNames = null, string[]? preprocessorSymbols = null)
+        Run(IEnumerable<(string Path, string Text)> files, string? avroSharpNamespace = null, bool referenceAvroSharp = true, string? logicalTypes = null, bool apacheCompatible = false, bool referenceApache = false, LanguageVersion languageVersion = LanguageVersion.Latest, string? propertyNames = null, string[]? preprocessorSymbols = null, string? unionTypes = null)
     {
         var compilation = CreateCompilation(referenceAvroSharp, referenceApache, languageVersion, preprocessorSymbols ?? [], "internal static class Placeholder { }");
-        var driver = CreateDriver(files, avroSharpNamespace, logicalTypes, apacheCompatible, languageVersion, propertyNames, preprocessorSymbols).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+        var driver = CreateDriver(files, avroSharpNamespace, logicalTypes, apacheCompatible, languageVersion, propertyNames, preprocessorSymbols, unionTypes).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
         var result = driver.GetRunResult().Results.Single();
         return (result.GeneratedSources, generatorDiagnostics, output.GetDiagnostics());
     }
@@ -104,10 +104,10 @@ internal static class GeneratorHarness
     /// Runs the generator, compiles its output and loads the assembly, so tests can call the generated code. Code in
     /// <paramref name="extraSource"/> is compiled with it, for calls that reflection can't make (span or ref parameters).
     /// </summary>
-    public static System.Reflection.Assembly GenerateAndLoad(IEnumerable<(string Path, string Text)> files, string? propertyNames = null, string? extraSource = null, string? logicalTypes = null)
+    public static System.Reflection.Assembly GenerateAndLoad(IEnumerable<(string Path, string Text)> files, string? propertyNames = null, string? extraSource = null, string? logicalTypes = null, string? unionTypes = null)
     {
         var compilation = CreateCompilation(true, extraSource ?? "internal static class Placeholder { }");
-        CreateDriver(files, logicalTypes: logicalTypes, propertyNames: propertyNames).RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        CreateDriver(files, logicalTypes: logicalTypes, propertyNames: propertyNames, unionTypes: unionTypes).RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         using var image = new MemoryStream();
         var emitted = output.Emit(image);
         if (!emitted.Success)
@@ -156,9 +156,14 @@ internal static class GeneratorHarness
     }
 
     /// <summary>The MSBuild properties the generator reads, as the compiler exposes them (build_property.*).</summary>
-    private static Dictionary<string, string> Properties(string? avroSharpNamespace, string? logicalTypes, bool apacheCompatible, string? propertyNames)
+    private static Dictionary<string, string> Properties(string? avroSharpNamespace, string? logicalTypes, bool apacheCompatible, string? propertyNames, string? unionTypes)
     {
         var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (unionTypes is not null)
+        {
+            properties["build_property.AvroSharpUnionTypes"] = unionTypes;
+        }
+
         if (avroSharpNamespace is not null)
         {
             properties["build_property.AvroSharpNamespace"] = avroSharpNamespace;

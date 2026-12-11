@@ -14,3 +14,8 @@ AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.init -> void
 AvroSharp.CodeGen.CodeGenOptions.Converters.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.CodeGen.CodeGenConverter!>?
 AvroSharp.CodeGen.CodeGenOptions.Converters.init -> void
 AvroSharp.CodeGen.LogicalTypeMapping.Extended = 2 -> AvroSharp.CodeGen.LogicalTypeMapping
+AvroSharp.CodeGen.CodeGenOptions.UnionTypes.get -> AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.CodeGenOptions.UnionTypes.init -> void
+AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.CodeGenUnionType.Object = 0 -> AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.CodeGenUnionType.Struct = 1 -> AvroSharp.CodeGen.CodeGenUnionType

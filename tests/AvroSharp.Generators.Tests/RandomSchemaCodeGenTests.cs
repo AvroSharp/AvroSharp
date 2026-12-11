@@ -159,12 +159,19 @@ public class RandomSchemaCodeGenTests
         var native = schemas.Where(s => Generates(s.Schema, apacheCompatible: false)).ToList();
         var apache = schemas.Where(s => Generates(s.Schema, apacheCompatible: true)).ToList();
 
-        // One compilation per setting, with the source generator itself, as a project uses it.
+        // One compilation per setting, with the source generator itself, as a project uses it. Unions are generated as
+        // object and as structs (#14).
         CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.CSharp7_3, symbols: [], apacheCompatible: false);
+        CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.CSharp7_3, symbols: [], apacheCompatible: false, unionTypes: "struct");
         CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.CSharp12, s_net10Symbols, apacheCompatible: false);
         CompileWithoutWarnings(apache.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: true);
-        var compilation = CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: false);
+        RoundTrip(native, CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: false));
+        RoundTrip(native, CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: false, unionTypes: "struct"));
+        return native.Count;
+    }
 
+    private static void RoundTrip(List<(string Json, RecordSchema Schema)> native, CSharpCompilation compilation)
+    {
         var context = new AssemblyLoadContext("random-schemas", isCollectible: true);
         try
         {
@@ -193,8 +200,6 @@ public class RandomSchemaCodeGenTests
         {
             context.Unload();
         }
-
-        return native.Count;
     }
 
     private static bool Generates(RecordSchema schema, bool apacheCompatible)
@@ -210,11 +215,11 @@ public class RandomSchemaCodeGenTests
         }
     }
 
-    private static CSharpCompilation CompileWithoutWarnings(IEnumerable<string> schemas, LanguageVersion version, string[] symbols, bool apacheCompatible)
+    private static CSharpCompilation CompileWithoutWarnings(IEnumerable<string> schemas, LanguageVersion version, string[] symbols, bool apacheCompatible, string? unionTypes = null)
     {
         var files = schemas.Select((json, i) => ($"schema{i}.avsc", json)).ToList();
         var compilation = GeneratorHarness.CreateCompilation(true, apacheCompatible, version, symbols, "internal static class Placeholder { }");
-        GeneratorHarness.CreateDriver(files, apacheCompatible: apacheCompatible, languageVersion: version, preprocessorSymbols: symbols)
+        GeneratorHarness.CreateDriver(files, apacheCompatible: apacheCompatible, languageVersion: version, preprocessorSymbols: symbols, unionTypes: unionTypes)
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
 
         // Renames are reported as information (AVROGEN005); anything else from the generator or the compiler fails.
@@ -224,7 +229,7 @@ public class RandomSchemaCodeGenTests
             .ToList();
         if (problems.Count > 0)
         {
-            throw new InvalidOperationException($"C# {version}{(apacheCompatible ? ", Apache.Avro compatibility mode" : string.Empty)}:{Environment.NewLine}{string.Join(Environment.NewLine, problems.Take(20))}");
+            throw new InvalidOperationException($"C# {version}{(apacheCompatible ? ", Apache.Avro compatibility mode" : string.Empty)}{(unionTypes is null ? string.Empty : ", union types " + unionTypes)}:{Environment.NewLine}{string.Join(Environment.NewLine, problems.Take(20))}");
         }
 
         return (CSharpCompilation)output;

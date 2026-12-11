@@ -9,7 +9,7 @@ namespace AvroSharp.Generators;
 /// One schema file's own settings (#18): <c>AdditionalFiles</c> metadata with the names of the MSBuild properties, which
 /// overrides the project's for the types the file defines. <c>AvroSharpNamespace</c>, <c>AvroSharpLogicalTypes</c>,
 /// <c>AvroSharpPropertyNames</c>, <c>AvroSharpApacheCompatible</c>, <c>AvroSharpRequiredMembers</c>,
-/// <c>AvroSharpTypeKind</c>, <c>AvroSharpAccessibility</c>, <c>AvroSharpSealedTypes</c> and <c>AvroSharpCollectionType</c>
+/// <c>AvroSharpTypeKind</c>, <c>AvroSharpAccessibility</c>, <c>AvroSharpSealedTypes</c>, <c>AvroSharpCollectionType</c> and <c>AvroSharpUnionTypes</c>
 /// can be set per file; the namespace map, the C# version and nullable annotations are the
 /// project's.
 /// </summary>
@@ -23,9 +23,10 @@ internal sealed class FileSettings : IEquatable<FileSettings>
 {
     private const string Prefix = "build_metadata.AdditionalFiles.";
 
-    private FileSettings(string? ns, LogicalTypeMapping? logicalTypes, bool? apache, PropertyNaming? propertyNames, bool? requiredMembers, bool? recordTypes, bool? internalTypes, bool? sealedTypes, CodeGenCollectionType? collections, EquatableArray<string> warnings)
+    private FileSettings(string? ns, LogicalTypeMapping? logicalTypes, bool? apache, PropertyNaming? propertyNames, bool? requiredMembers, bool? recordTypes, bool? internalTypes, bool? sealedTypes, CodeGenCollectionType? collections, CodeGenUnionType? unions, EquatableArray<string> warnings)
     {
         Collections = collections;
+        Unions = unions;
         InternalTypes = internalTypes;
         SealedTypes = sealedTypes;
         Namespace = ns;
@@ -37,7 +38,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         Warnings = warnings;
     }
 
-    public static FileSettings None { get; } = new(null, null, null, null, null, null, null, null, null, new EquatableArray<string>([]));
+    public static FileSettings None { get; } = new(null, null, null, null, null, null, null, null, null, null, new EquatableArray<string>([]));
 
     public string? Namespace { get; }
 
@@ -57,11 +58,13 @@ internal sealed class FileSettings : IEquatable<FileSettings>
 
     public CodeGenCollectionType? Collections { get; }
 
+    public CodeGenUnionType? Unions { get; }
+
     public EquatableArray<string> Warnings { get; }
 
     /// <summary>Whether the file sets anything of its own.</summary>
     public bool IsEmpty => Namespace is null && LogicalTypes is null && Apache is null && PropertyNames is null && RequiredMembers is null && RecordTypes is null
-        && InternalTypes is null && SealedTypes is null && Collections is null;
+        && InternalTypes is null && SealedTypes is null && Collections is null && Unions is null;
 
     public static FileSettings Read(AnalyzerConfigOptions options, string path)
     {
@@ -90,7 +93,8 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         var internalTypes = Choice("AvroSharpAccessibility", ["public", "internal"]) is { } access ? string.Equals(access, "internal", StringComparison.Ordinal) : (bool?)null;
         var sealedTypes = Choice("AvroSharpSealedTypes", ["true", "false"]) is { } s ? string.Equals(s, "true", StringComparison.Ordinal) : (bool?)null;
         var collections = ProjectSettings.CollectionTypeOf(Choice("AvroSharpCollectionType", ["list", "array", "readonlylist"]));
-        return new FileSettings(ns, logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
+        var unions = ProjectSettings.UnionTypeOf(Choice("AvroSharpUnionTypes", ["object", "struct"]));
+        return new FileSettings(ns, logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, unions, new EquatableArray<string>(warnings));
     }
 
     /// <summary>The project's options, with this file's settings in their place.</summary>
@@ -112,6 +116,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         Accessibility = InternalTypes is { } internalTypes ? (internalTypes ? CodeGenAccessibility.Internal : CodeGenAccessibility.Public) : project.Accessibility,
         SealedTypes = SealedTypes ?? project.SealedTypes,
         CollectionType = Collections ?? project.CollectionType,
+        UnionTypes = Unions ?? project.UnionTypes,
     };
 
     public bool Equals(FileSettings? other) =>
@@ -125,6 +130,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         && InternalTypes == other.InternalTypes
         && SealedTypes == other.SealedTypes
         && Collections == other.Collections
+        && Unions == other.Unions
         && Warnings.Equals(other.Warnings);
 
     public override bool Equals(object? obj) => obj is FileSettings other && Equals(other);

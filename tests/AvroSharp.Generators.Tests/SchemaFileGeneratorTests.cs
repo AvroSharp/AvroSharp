@@ -41,15 +41,30 @@ public class SchemaFileGeneratorTests
     public async Task Output_MatchesTheCommittedSnapshot(string hintName)
     {
         var (sources, _, _) = GeneratorHarness.Run([("event.avsc", EventSchema)]);
+        await MatchSnapshot(sources.Single(s => string.Equals(s.HintName, hintName, StringComparison.Ordinal)).SourceText.ToString(), hintName);
+    }
+
+    /// <summary>The record with its union as a struct (#14).</summary>
+    [Test]
+    public async Task UnionStructOutput_MatchesTheCommittedSnapshot()
+    {
+        var (sources, _, compile) = GeneratorHarness.Run([("event.avsc", EventSchema)], unionTypes: "struct");
+
+        await Assert.That(compile.Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.ToString())).IsEmpty();
+        await MatchSnapshot(sources.Single(s => string.Equals(s.HintName, "app.events.Event.g.cs", StringComparison.Ordinal)).SourceText.ToString(), "app.events.Event.UnionStructs.g.cs");
+    }
+
+    private static async Task MatchSnapshot(string source, string file)
+    {
         // The generator's version, in [GeneratedCode], changes with every build; snapshots hold a placeholder.
-        var actual = WithoutVersion(sources.Single(s => string.Equals(s.HintName, hintName, StringComparison.Ordinal)).SourceText.ToString());
+        var actual = WithoutVersion(source);
 
         // Snapshots are read from the copy in the output folder: CI builds map source paths to /_/ (deterministic
         // builds), so the source folder is only known, and only written, when updating snapshots locally.
-        var snapshot = Path.Combine(AppContext.BaseDirectory, "Snapshots", hintName);
+        var snapshot = Path.Combine(AppContext.BaseDirectory, "Snapshots", file);
         if (string.Equals(Environment.GetEnvironmentVariable("AVROSHARP_UPDATE_SNAPSHOTS"), "1", StringComparison.Ordinal))
         {
-            await File.WriteAllTextAsync(Path.Combine(SnapshotDirectory(), hintName), actual);
+            await File.WriteAllTextAsync(Path.Combine(SnapshotDirectory(), file), actual);
             return;
         }
 
@@ -58,7 +73,7 @@ public class SchemaFileGeneratorTests
         {
             await File.WriteAllTextAsync(snapshot + ".received", actual);
             throw new InvalidOperationException(
-                $"Generated code differs from {snapshot}; the new output is in {hintName}.received. If the change is intended, run the tests with AVROSHARP_UPDATE_SNAPSHOTS=1.");
+                $"Generated code differs from {snapshot}; the new output is in {file}.received. If the change is intended, run the tests with AVROSHARP_UPDATE_SNAPSHOTS=1.");
         }
     }
 

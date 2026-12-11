@@ -292,6 +292,12 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
     private void WriteUnion(CodeWriter w, UnionSchema union, string expression, string field)
     {
+        if (types.StructOf(union) is { } unionStruct)
+        {
+            WriteStructUnion(w, unionStruct, expression, field);
+            return;
+        }
+
         if (types.NullableHelper(union) is { } helper)
         {
             var branch = union.Branches[helper.ValueIndex];
@@ -326,6 +332,41 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         {
             WriteObjectUnion(w, union, expression, field, nullIndex, others, n);
         }
+    }
+
+    // A union struct: its Index is the branch.
+    private void WriteStructUnion(CodeWriter w, UnionStruct union, string expression, string field)
+    {
+        var n = _next++;
+        w.Open();
+        w.Line($"var union{n} = {expression};");
+        w.Open($"switch (union{n}.Index)");
+        if (union.NullIndex >= 0)
+        {
+            w.Line($"case {Int(union.NullIndex)}:");
+            w.Indent();
+            w.Line($"writer.WriteUnionIndex({Int(union.NullIndex)});");
+            w.Line("break;");
+            w.Outdent();
+        }
+
+        foreach (var each in union.Cases)
+        {
+            w.Line($"case {Int(each.Index)}:");
+            w.Open();
+            w.Line($"writer.WriteUnionIndex({Int(each.Index)});");
+            w.Line($"var value{n}_{Int(each.Index)} = union{n}.As{each.Name};");
+            Write(w, union.Schema.Branches[each.Index], $"value{n}_{Int(each.Index)}", field, notNull: true);
+            w.Line("break;");
+            w.Close();
+        }
+
+        w.Line("default:");
+        w.Indent();
+        w.Line($"throw {Support}.UnionValueMissing({CSharpNames.Literal(field)});");
+        w.Outdent();
+        w.Close();
+        w.Close();
     }
 
     // object?: the branch is chosen from the value's runtime type.
@@ -424,6 +465,12 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
     private void ReadUnion(CodeWriter w, UnionSchema union, string target)
     {
+        if (types.StructOf(union) is { } unionStruct)
+        {
+            ReadStructUnion(w, unionStruct, target);
+            return;
+        }
+
         if (types.NullableHelper(union) is { } helper)
         {
             var branch = union.Branches[helper.ValueIndex];
@@ -448,6 +495,38 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         w.Line("default:");
         w.Indent();
         w.Line($"throw {Support}.InvalidUnionIndex(index{n}, {Int(union.Branches.Count)});");
+        w.Outdent();
+        w.Close();
+    }
+
+    private void ReadStructUnion(CodeWriter w, UnionStruct union, string target)
+    {
+        var n = _next++;
+        w.Line($"var index{n} = reader.ReadUnionIndex();");
+        w.Open($"switch (index{n})");
+        if (union.NullIndex >= 0)
+        {
+            w.Line($"case {Int(union.NullIndex)}:");
+            w.Indent();
+            w.Line($"{target} = default({union.Type});");
+            w.Line("break;");
+            w.Outdent();
+        }
+
+        foreach (var each in union.Cases)
+        {
+            w.Line($"case {Int(each.Index)}:");
+            w.Open();
+            w.Line($"{each.Type} value{n}_{Int(each.Index)};");
+            Read(w, union.Schema.Branches[each.Index], $"value{n}_{Int(each.Index)}");
+            w.Line($"{target} = {union.Type}.From{each.Name}(value{n}_{Int(each.Index)});");
+            w.Line("break;");
+            w.Close();
+        }
+
+        w.Line("default:");
+        w.Indent();
+        w.Line($"throw {Support}.InvalidUnionIndex(index{n}, {Int(union.Schema.Branches.Count)});");
         w.Outdent();
         w.Close();
     }
