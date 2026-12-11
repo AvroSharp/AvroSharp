@@ -8,6 +8,10 @@
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);CS8002</NoWarn>
     <AvroSharpNamespace>Generated.Default</AvroSharpNamespace>
+    <!-- One entry per line, as the .targets passes them on (#18). -->
+    <AvroSharpTypeOverrides>
+      consumer.shared.Address=Overrides.Address;
+    </AvroSharpTypeOverrides>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
 

@@ -14,19 +14,21 @@ namespace AvroSharp.Generators;
 /// <c>AvroSharpPropertyNames</c> (<c>pascal</c> or <c>avro</c>), <c>AvroSharpApacheCompatible</c> (<c>true</c> or
 /// <c>false</c>), <c>AvroSharpRequiredMembers</c> (<c>true</c> or <c>false</c>), <c>AvroSharpTypeKind</c> (<c>class</c>
 /// or <c>record</c>), <c>AvroSharpAccessibility</c> (<c>public</c> or <c>internal</c>) and <c>AvroSharpSealedTypes</c>
-/// (<c>true</c> or <c>false</c>). A value that is not recognized is reported (AVROGEN006) and the default is used, instead of a typo
+/// (<c>true</c> or <c>false</c>), and <c>AvroSharpTypeOverrides</c> (<c>--type-override</c>, entries
+/// <c>avro.full.Name=CSharp.Type</c> separated by <c>;</c>). A value that is not recognized is reported (AVROGEN006) and the default is used, instead of a typo
 /// passing silently. The C# version, nullable annotations and <c>DateOnly</c> come from the project.
 /// </summary>
 /// <remarks>Compared by value, so the incremental pipeline reuses its output while the properties are unchanged.</remarks>
 internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 {
-    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, bool raw, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
+    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, bool raw, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
     {
         Collections = collections;
         InternalTypes = internalTypes;
         SealedTypes = sealedTypes;
         Namespace = ns;
         NamespaceMapEntries = namespaceMap;
+        TypeOverrideEntries = typeOverrides;
         Raw = raw;
         Apache = apache;
         PropertyNames = propertyNames;
@@ -39,6 +41,9 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 
     // The valid entries, as avro:csharp, in the order given.
     public EquatableArray<string> NamespaceMapEntries { get; }
+
+    // The valid entries, as avro=csharp, in the order given.
+    public EquatableArray<string> TypeOverrideEntries { get; }
 
     public bool Raw { get; }
 
@@ -63,6 +68,11 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
             ? null
             : NamespaceMapEntries.ToDictionary(entry => entry[..entry.IndexOf(':')], entry => entry[(entry.IndexOf(':') + 1)..], StringComparer.Ordinal);
 
+    public IReadOnlyDictionary<string, string>? TypeOverrides =>
+        TypeOverrideEntries.Count == 0
+            ? null
+            : TypeOverrideEntries.ToDictionary(entry => entry[..entry.IndexOf('=')], entry => entry[(entry.IndexOf('=') + 1)..], StringComparer.Ordinal);
+
     public static ProjectSettings Read(AnalyzerConfigOptions options)
     {
         var warnings = new List<string>();
@@ -84,7 +94,8 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         var internalTypes = string.Equals(Choice(options, "AvroSharpAccessibility", ["public", "internal"], "public", warnings), "internal", StringComparison.Ordinal);
         var sealedTypes = string.Equals(Choice(options, "AvroSharpSealedTypes", ["true", "false"], "true", warnings), "true", StringComparison.Ordinal);
         var collections = CollectionTypeOf(Choice(options, "AvroSharpCollectionType", ["list", "array", "readonlylist"], "list", warnings)) ?? CodeGenCollectionType.List;
-        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), raw, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
+        var overrides = Get(options, "_AvroSharpTypeOverrides") ?? Get(options, "AvroSharpTypeOverrides");
+        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), raw, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
     }
 
     internal static CodeGenCollectionType? CollectionTypeOf(string? value) => value switch
@@ -99,6 +110,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         other is not null
         && string.Equals(Namespace, other.Namespace, StringComparison.Ordinal)
         && NamespaceMapEntries.Equals(other.NamespaceMapEntries)
+        && TypeOverrideEntries.Equals(other.TypeOverrideEntries)
         && Raw == other.Raw
         && Apache == other.Apache
         && PropertyNames == other.PropertyNames
@@ -161,6 +173,34 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
             else
             {
                 entries.Add(avro + ":" + csharp);
+            }
+        }
+
+        return new EquatableArray<string>(entries);
+    }
+
+    private static EquatableArray<string> TypeOverridesOf(string? value, List<string> warnings)
+    {
+        var entries = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        // ',' as well as ';', as for AvroSharpNamespaceMap.
+        foreach (var part in (value ?? string.Empty).Split(';', ',').Select(part => part.Trim()).Where(part => part.Length > 0))
+        {
+            var equals = part.IndexOf('=');
+            var avro = equals < 0 ? string.Empty : part[..equals].Trim();
+            var csharp = equals < 0 ? string.Empty : part[(equals + 1)..].Trim();
+            if (!IsNamespace(avro) || !CSharpCodeGenerator.IsCSharpTypeName(csharp))
+            {
+                warnings.Add($"AvroSharpTypeOverrides has '{part}', which is not avro.full.Name=CSharp.Type (names separated by dots on both sides of the =, and no generic arguments); it is ignored.");
+            }
+            else if (!seen.Add(avro))
+            {
+                warnings.Add($"AvroSharpTypeOverrides overrides '{avro}' more than once; the first is used.");
+            }
+            else
+            {
+                entries.Add(avro + "=" + csharp);
             }
         }
 

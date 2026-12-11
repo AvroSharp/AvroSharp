@@ -54,6 +54,26 @@ internal sealed class CSharpNames(CodeGenOptions options)
         _declaredNamespaces[avroFullName] = csharpNamespace;
     }
 
+    // The class that reads and writes each overridden record (CodeGenOptions.TypeOverrides), by Avro full name.
+    private readonly Dictionary<string, string> _serializerHosts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Maps a record to an existing C# type (<see cref="CodeGenOptions.TypeOverrides"/>), which generated code reads
+    /// and writes through <paramref name="host"/>, a generated class, instead of the type's own generated members.
+    /// </summary>
+    public void SetOverride(string avroFullName, string csharpFullName, string host)
+    {
+        var dot = csharpFullName.LastIndexOf('.');
+        SetDeclaredType(avroFullName, dot < 0 ? null : csharpFullName[..dot], csharpFullName[(dot + 1)..]);
+        _serializerHosts[avroFullName] = host;
+    }
+
+    /// <summary>
+    /// Gets the fully qualified name of the class with a record's <c>WriteCore</c>, <c>ReadCore</c> and
+    /// <c>ValueSerializer</c>: its own type, or for an overridden record the class generated for it.
+    /// </summary>
+    public string SerializerHost(NamedSchema schema) => _serializerHosts.TryGetValue(schema.FullName, out var host) ? host : TypeName(schema);
+
     /// <summary>Gets a named type's C# name, unqualified and escaped.</summary>
     public string SimpleName(NamedSchema schema) =>
         Identifier(_typeNames.TryGetValue(schema.FullName, out var name) ? name : schema.Name.Name);

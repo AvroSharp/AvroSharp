@@ -76,7 +76,7 @@ public class GeneratedCodeTests
             "graph.Node" => (graph.Node.Schema, b => graph.Node.FromAvroBytes(b).ToAvroBytes()),
             "crm.Customer" => (crm.Customer.Schema, b => crm.Customer.FromAvroBytes(b).ToAvroBytes()),
             "logical.Moments" => (logical.Moments.Schema, b => logical.Moments.FromAvroBytes(b).ToAvroBytes()),
-            _ => (Generated.Default.Unnamespaced.Schema, b => Generated.Default.Unnamespaced.FromAvroBytes(b).ToAvroBytes()),
+            _ => (global::Generated.Default.Unnamespaced.Schema, b => global::Generated.Default.Unnamespaced.FromAvroBytes(b).ToAvroBytes()),
         };
 
         var checkedSamples = 0;

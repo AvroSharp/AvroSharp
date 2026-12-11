@@ -27,6 +27,12 @@ internal sealed class GenOptions
         Arity = ArgumentArity.OneOrMore,
     };
 
+    private readonly Option<string[]> _typeOverrides = new("--type-override")
+    {
+        Description = "avro.full.Name=CSharp.Type: use an existing C# type for a record instead of generating it, such as a type generated in another project or marked [AvroSerializable]. Generated code calls its static Schema, Write and Read, and checks at run time that its schema has the record's canonical form. Repeat the option for several. Not with --apache-compatible.",
+        Arity = ArgumentArity.OneOrMore,
+    };
+
     private readonly Option<string> _logicalTypes = new("--logical-types")
     {
         Description = "native: .NET types for logical types (DateOnly, DateTimeOffset, Guid, decimal...). raw: their underlying Avro types.",
@@ -89,6 +95,7 @@ internal sealed class GenOptions
 
     public GenOptions()
     {
+        AddEntryValidators();
         _typeKind.AcceptOnlyFromAmong("class", "record");
         _collectionType.AcceptOnlyFromAmong("list", "array", "readonlylist");
         _accessibility.AcceptOnlyFromAmong("public", "internal");
@@ -106,7 +113,7 @@ internal sealed class GenOptions
 
     public void AddTo(Command command)
     {
-        foreach (var option in new Option[] { _namespace, _namespaceMap, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
+        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
         {
             command.Options.Add(option);
         }
@@ -139,9 +146,35 @@ internal sealed class GenOptions
                 result.AddError("--collection-type array or readonlylist cannot be combined with --apache-compatible: Apache.Avro's readers put lists into the fields.");
             }
 
+            if (result.GetValue(_typeOverrides) is { Length: > 0 } && result.GetValue(_apache))
+            {
+                result.AddError("--type-override cannot be combined with --apache-compatible: Apache.Avro creates the records it reads from the schema's full name.");
+            }
+
             if (result.GetValue(_namespaceMap) is { Length: > 0 } && result.GetValue(_apache))
             {
                 result.AddError("--namespace-map cannot be combined with --apache-compatible: Apache.Avro finds generated types by the schema's full name.");
+            }
+        });
+    }
+
+    // The checks of options that take avro=csharp or avro:csharp entries, entry by entry.
+    private void AddEntryValidators()
+    {
+        _typeOverrides.Validators.Add(result =>
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var token in result.Tokens)
+            {
+                var entry = SplitOverride(token.Value);
+                if (!IsNamespace(entry.Avro) || !IsCSharpTypeName(entry.CSharp))
+                {
+                    result.AddError($"--type-override '{token.Value}' is not avro.full.Name=CSharp.Type (names separated by dots on both sides of the =, and no generic arguments).");
+                }
+                else if (!seen.Add(entry.Avro))
+                {
+                    result.AddError($"--type-override overrides '{entry.Avro}' more than once.");
+                }
             }
         });
         _namespaceMap.Validators.Add(result =>
@@ -166,6 +199,7 @@ internal sealed class GenOptions
     {
         Namespace = result.GetValue(_namespace),
         NamespaceMap = NamespaceMap(result.GetValue(_namespaceMap)),
+        TypeOverrides = TypeOverrides(result.GetValue(_typeOverrides)),
         LogicalTypes = string.Equals(result.GetValue(_logicalTypes), Raw, StringComparison.Ordinal) ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
         PropertyNames = result.GetValue(_propertyNames) switch
         {
@@ -205,6 +239,16 @@ internal sealed class GenOptions
         return mapping;
     }
 
+    private static Dictionary<string, string>? TypeOverrides(string[]? values) =>
+        values is { Length: > 0 } ? values.Select(SplitOverride).ToDictionary(entry => entry.Avro, entry => entry.CSharp, StringComparer.Ordinal) : null;
+
+    // avro.full.Name=CSharp.Type, trimmed; both empty without an equals sign.
+    private static (string Avro, string CSharp) SplitOverride(string value)
+    {
+        var equals = value.IndexOf('=', StringComparison.Ordinal);
+        return equals < 0 ? (string.Empty, string.Empty) : (value[..equals].Trim(), value[(equals + 1)..].Trim());
+    }
+
     // avro.namespace:CSharp.Namespace, trimmed; both empty without a colon.
     private static (string Avro, string CSharp) SplitMapping(string value)
     {
@@ -213,6 +257,13 @@ internal sealed class GenOptions
     }
 
     private static bool IsValidMapping((string Avro, string CSharp) mapping) => IsNamespace(mapping.Avro) && IsNamespace(mapping.CSharp);
+
+    // A C# type's full name, optionally after global::, with no generic arguments, as CodeGenOptions.TypeOverrides takes it.
+    private static bool IsCSharpTypeName(string text)
+    {
+        var name = text.StartsWith("global::", StringComparison.Ordinal) ? text["global::".Length..] : text;
+        return name.Split('.').All(part => part.Length > 0 && (part[0] == '_' || char.IsLetter(part[0])) && part.All(c => c == '_' || char.IsLetterOrDigit(c)));
+    }
 
     private static bool IsNamespace(string text) => text.Length > 0 && text.Split('.').All(part => AvroNames.IsValidName(part));
 }

@@ -96,6 +96,17 @@ public sealed class CodeGenOptions
     public bool SealedTypes { get; init; } = true;
 
     /// <summary>
+    /// Gets existing C# types to use for named records instead of generating them: Avro full names
+    /// (<c>com.acme.Address</c>) to C# full names (<c>Shared.Contracts.Address</c>). Generated code reads and writes such
+    /// a record through the type's static <c>Schema</c>, <c>Write</c> and <c>Read</c> members, those of
+    /// <c>IAvroSerializable&lt;T&gt;</c>, which every generated or <c>[AvroSerializable]</c> type has. The type's schema
+    /// must have the schema's Parsing Canonical Form, which is checked when the type is first used. Types that only the
+    /// overridden record uses are not generated either. Not supported with <see cref="ApacheCompatible"/>. Defaults to
+    /// <see langword="null"/>: every record is generated.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? TypeOverrides { get; init; }
+
+    /// <summary>
     /// Gets the full names of the <c>fixed</c> types that are <c>byte[]</c> members of C# types the user declared (the
     /// attribute-driven generator's <c>[AvroFixed]</c>), rather than generated wrapper types.
     /// </summary>

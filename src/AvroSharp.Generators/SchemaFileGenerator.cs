@@ -115,6 +115,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
     {
         Namespace = settings.Namespace,
         NamespaceMap = settings.NamespaceMap,
+        TypeOverrides = settings.TypeOverrides,
         LogicalTypes = settings.Raw ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
         TargetHasDateOnly = hasDateOnly,
         ApacheCompatible = settings.Apache && hasApache,

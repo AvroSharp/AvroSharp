@@ -1,1 +1,3 @@
 #nullable enable
+AvroSharp.CodeGen.CodeGenOptions.TypeOverrides.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+AvroSharp.CodeGen.CodeGenOptions.TypeOverrides.init -> void

@@ -97,7 +97,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         switch (schema)
         {
             case RecordSchema record:
-                w.Line($"{names.TypeName(record)}.WriteCore(ref writer, {NotNull(expression, field, notNull)}, depth + 1);");
+                w.Line($"{names.SerializerHost(record)}.WriteCore(ref writer, {NotNull(expression, field, notNull)}, depth + 1);");
                 break;
             case EnumSchema enumSchema:
                 // C# enums hold any number; only the symbols' ordinals are valid Avro.
@@ -136,7 +136,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         switch (schema)
         {
             case RecordSchema record:
-                w.Line($"{target} = {names.TypeName(record)}.ReadCore(ref reader, {(reuse ? target : "null")}, depth + 1);");
+                w.Line($"{target} = {names.SerializerHost(record)}.ReadCore(ref reader, {(reuse ? target : "null")}, depth + 1);");
                 break;
             case EnumSchema enumSchema:
                 w.Line($"{target} = ({names.TypeName(enumSchema)}){Support}.ReadEnumOrdinal(ref reader, {Int(enumSchema.Symbols.Count)}, {CSharpNames.Literal(enumSchema.FullName)});");

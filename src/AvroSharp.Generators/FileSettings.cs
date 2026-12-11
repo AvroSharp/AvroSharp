@@ -98,6 +98,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
     {
         Namespace = Namespace ?? project.Namespace,
         NamespaceMap = project.NamespaceMap,
+        TypeOverrides = project.TypeOverrides,
         LogicalTypes = Raw is { } raw ? (raw ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native) : project.LogicalTypes,
         TargetHasDateOnly = project.TargetHasDateOnly,
         ApacheCompatible = Apache is { } apache ? apache && hasApache : project.ApacheCompatible,
