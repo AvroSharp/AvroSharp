@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -415,6 +416,113 @@ public class FileCommandTests
 
         await Assert.That(result.ExitCode).IsEqualTo(0);
         await Assert.That(ReadAll(tool.PathOf("out.avro")).Count).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task FromText_WritesALineAValue_AtEveryLineEnd()
+    {
+        // \n, \r\n and \r end lines; unlike avro-tools, a last line without an end is kept.
+        using var tool = new ToolRunner();
+        var text = tool.PathOf("lines.txt");
+        File.WriteAllBytes(text, Encoding.UTF8.GetBytes("a\nb\r\nc\rd\n\né"));
+        var output = tool.PathOf("lines.avro");
+
+        var result = ToolRunner.Run("file", "fromtext", text, "-o", output, "--codec", "deflate");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(ToolRunner.Run("file", "getschema", output).Output.Trim()).IsEqualTo("\"bytes\"");
+        await Assert.That(Codec(output)).IsEqualTo("deflate");
+        await Assert.That(ReadAll(output).Select(v => Encoding.UTF8.GetString(v.AsBytes())).ToList())
+            .IsEquivalentTo(["a", "b", "c", "d", "", "é"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task FromText_ReadsAPipe_ALineEndSplitAcrossReads()
+    {
+        var (result, file) = ToolRunner.RunWithPipe("one\r\ntwo\r\n"u8.ToArray(), 1, "file", "fromtext", "-", "-o", "-");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        using var reader = AvroFileReader.OpenGeneric(new MemoryStream(file));
+        await Assert.That(reader.ReadAll().Select(v => Encoding.UTF8.GetString(v.AsBytes())).ToList())
+            .IsEquivalentTo(["one", "two"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ToText_WritesTheBytes_AndALineSeparatorAfterEach()
+    {
+        // Bytes that aren't UTF-8 are copied as they are.
+        var (_, file) = ToolRunner.RunWithStreams([(byte)'a', 0xFF, (byte)'\n', (byte)'\n', (byte)'b'], "file", "fromtext", "-", "-o", "-");
+
+        var (result, text) = ToolRunner.RunWithStreams(file, "file", "totext", "-");
+
+        var newLine = Encoding.UTF8.GetBytes(Environment.NewLine);
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(Convert.ToHexString(text)).IsEqualTo(Convert.ToHexString([(byte)'a', 0xFF, .. newLine, .. newLine, (byte)'b', .. newLine]));
+    }
+
+    [Test]
+    public async Task ToText_ToAFile_AndOfAnEmptyFile()
+    {
+        using var tool = new ToolRunner();
+        var empty = tool.Write("empty.txt", string.Empty);
+        var file = tool.PathOf("empty.avro");
+        var text = tool.PathOf("empty-again.txt");
+
+        var fromText = ToolRunner.Run("file", "fromtext", empty, "-o", file);
+        var toText = ToolRunner.Run("file", "totext", file, "-o", text);
+
+        await Assert.That(fromText.ExitCode).IsEqualTo(0);
+        await Assert.That(ReadAll(file)).IsEmpty();
+        await Assert.That(toText.ExitCode).IsEqualTo(0);
+        await Assert.That(File.ReadAllBytes(text)).IsEmpty();
+    }
+
+    [Test]
+    public async Task ToText_OfAnotherSchema_IsAnError()
+    {
+        using var tool = new ToolRunner();
+
+        var result = ToolRunner.Run("file", "totext", tool.CopyTestData("apache-avro/weather.avro"));
+
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.Error).Contains("not \"bytes\"");
+        await Assert.That(result.Output).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("0.5", 0L, -1L, new[] { 0, 1, 3, 5, 7, 9 })]
+    [Arguments("0.5", 2L, 3L, new[] { 2, 3, 5 })]
+    [Arguments("0.3", 0L, -1L, new[] { 0, 3, 6, 9 })]
+    [Arguments("0", 4L, -1L, new[] { 4 })]
+    [Arguments("1", 0L, 2L, new[] { 0, 1 })]
+    public async Task Cat_WithASampleRate_PicksWhatAvroToolsPicks(string rate, long offset, long limit, int[] expected)
+    {
+        // As CatTool: a counter starts at 1, the rate is added for each object, and the object is written when the
+        // counter reaches 1, which is then taken off; with double arithmetic, as Java's.
+        using var tool = new ToolRunner();
+        var schema = tool.Write("int.avsc", "\"int\"");
+        var json = tool.Write("ints.json", string.Join('\n', Enumerable.Range(0, 10)));
+        var input = tool.PathOf("ints.avro");
+        await Assert.That(ToolRunner.Run("file", "fromjson", json, "--schema", schema, "-o", input).ExitCode).IsEqualTo(0);
+        var output = tool.PathOf("sample.avro");
+        string[] limitArgs = limit < 0 ? [] : ["--limit", limit.ToString(CultureInfo.InvariantCulture)];
+
+        var result = ToolRunner.Run(["file", "cat", input, "--samplerate", rate, "--offset", offset.ToString(CultureInfo.InvariantCulture), .. limitArgs, "-o", output]);
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(ReadAll(output).Select(v => v.AsInt32()).ToList()).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments("1.5")]
+    [Arguments("-0.1")]
+    [Arguments("NaN")]
+    public async Task Cat_WithASampleRateOutOfRange_IsAUsageError(string rate)
+    {
+        var result = ToolRunner.Run("file", "cat", "a.avro", "--samplerate", rate, "-o", "out.avro");
+
+        await Assert.That(result.ExitCode).IsEqualTo(2);
+        await Assert.That(result.Error).Contains("--samplerate must be from 0 to 1.");
     }
 
     private static List<long> BlockCounts(byte[] data)

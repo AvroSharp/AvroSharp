@@ -1,6 +1,6 @@
 # AvroSharp.Tool
 
-`avrosharp`, the command-line tool of [AvroSharp](https://github.com/AvroSharp/AvroSharp): C# types and serializers from Apache Avro™ schema files (`.avsc`), the canonical form and fingerprints of schemas, schema compatibility checks, and avro-tools' commands for container files (`file tojson`, `fromjson`, `getschema`, `getmeta`, `count`, `cat`, `concat`, `recodec`, `random`, `repair`). It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
+`avrosharp`, the command-line tool of [AvroSharp](https://github.com/AvroSharp/AvroSharp): C# types and serializers from Apache Avro™ schema files (`.avsc`), the canonical form and fingerprints of schemas, schema compatibility checks, and avro-tools' commands for container files (`file tojson`, `fromjson`, `totext`, `fromtext`, `getschema`, `getmeta`, `count`, `cat`, `concat`, `recodec`, `random`, `repair`) and for single binary-encoded values (`datum tojson` and `fromjson`, avro-tools' `fragtojson` and `jsontofrag`). It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
 
 > **Status:** stable. It follows [semantic versioning](https://semver.org/).
 
@@ -80,7 +80,17 @@ avrosharp file random --schema event.avsc --count 1000 --seed 1 -o sample.avro
 avrosharp file repair damaged.avro -o repaired.avro
 ```
 
-Also `getschema`, `getmeta`, `count` and `cat` (with `--offset` and `--limit`). Every codec of the specification is read and written; `-` is standard input, and `-o -` standard output.
+Also `totext` and `fromtext` (lines to and from a file of `"bytes"`), `getschema`, `getmeta`, `count` and `cat` (with `--offset`, `--limit` and `--samplerate`). Every codec of the specification is read and written; `-` is standard input, and `-o -` standard output.
+
+## datum: values without a container
+
+```shell
+avrosharp datum tojson payload.bin --schema user.avsc                 # as avro-tools fragtojson
+avrosharp datum tojson message.bin --schema user.avsc --framing confluent
+avrosharp datum fromjson user.json --schema user.avsc --framing single-object -o message.bin
+```
+
+`--framing single-object|confluent` reads and writes the header of single-object encoding or of Confluent Schema Registry (with `--schema-id`); `--schema-json` takes the schema inline.
 
 ## Exit codes
 
