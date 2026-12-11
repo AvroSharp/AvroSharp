@@ -26,7 +26,7 @@
   <Import Project="..\..\build\UseLocalGenerator.targets" />
 
   <ItemGroup>
-    <AdditionalFiles Include="..\AvroSharp.Generators.Consumer.Tests\Schemas\*.avsc" Link="Schemas\%(Filename)%(Extension)" />
+    <AdditionalFiles Include="..\AvroSharp.Generators.Consumer.Tests\Schemas\*.avsc" Exclude="..\AvroSharp.Generators.Consumer.Tests\Schemas\labelled.avsc" Link="Schemas\%(Filename)%(Extension)" />
     <Compile Include="..\AvroSharp.Interop.Tests\RandomValues.cs" Link="RandomValues.cs" />
   </ItemGroup>
 

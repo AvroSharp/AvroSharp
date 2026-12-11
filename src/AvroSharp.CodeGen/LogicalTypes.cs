@@ -45,6 +45,12 @@ internal static class LogicalTypes
     /// </summary>
     public const string MappingProperty = "avrosharp.logicalType";
 
+    /// <summary>
+    /// The schema property that names a converter for the schema's values (<see cref="CodeGenOptions.Converters"/>),
+    /// whatever their logical type.
+    /// </summary>
+    public const string ConverterProperty = "avrosharp.converter";
+
     /// <summary>Gets the mapping a schema sets with <see cref="MappingProperty"/>, or <see langword="null"/> when it sets none.</summary>
     /// <exception cref="AvroException">The property is not <c>"raw"</c> or <c>"native"</c>.</exception>
     public static LogicalTypeMapping? MappingOf(AvroSchema schema)
@@ -101,14 +107,28 @@ internal static class LogicalTypes
     // generated code would otherwise read and write.
     private static LogicalValue? Converted(AvroSchema schema, CodeGenOptions options)
     {
-        if (options.LogicalTypeConverters is not { Count: > 0 } converters || LogicalTypeName(schema) is not { } name
-            || !converters.TryGetValue(name, out var converter) || MappingOf(schema) == LogicalTypeMapping.Raw)
+        CodeGenConverter converter;
+        string subject;
+        if (NamedConverter(schema) is { } named)
+        {
+            converter = options.Converters?.FirstOrDefault(c => string.Equals(WithoutGlobal(c.Converter), named, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException(
+                    $"A schema names the converter {named} with \"{ConverterProperty}\", which the options don't define: add it to CodeGenOptions.Converters (avrosharp gen --converter).");
+            subject = $"The converter {named}";
+        }
+        else if (options.LogicalTypeConverters is { Count: > 0 } converters && LogicalTypeName(schema) is { } name
+            && converters.TryGetValue(name, out var byName) && MappingOf(schema) != LogicalTypeMapping.Raw)
+        {
+            converter = byName;
+            subject = $"The converter {converter.Converter} for the logical type '{name}'";
+        }
+        else
         {
             return null;
         }
 
         var raw = Underlying(schema) ?? throw new InvalidOperationException(
-            $"The logical type '{name}' is on {KindOf(schema)}, which a converter can't convert: converters are for primitive, bytes and fixed values.");
+            $"{subject} is on {KindOf(schema)}, which a converter can't convert: converters are for primitive, bytes and fixed values.");
         var builtIn = BuiltIn(schema, options);
         LogicalValue inner;
         if (converter.AvroType is not { } avroType)
@@ -127,7 +147,7 @@ internal static class LogicalTypes
         {
             var expected = builtIn is null ? raw.Type : builtIn.Type + " or " + raw.Type;
             throw new InvalidOperationException(
-                $"The converter {converter.Converter} for the logical type '{name}' converts from {avroType}, but the generated code holds these values as {expected}.");
+                $"{subject} converts from {avroType}, but the generated code holds these values as {expected}.");
         }
 
         var arguments = $"<{QualifiedType(converter.Converter)}, {QualifiedType(converter.ValueType)}, {inner.Type}>";
@@ -147,6 +167,21 @@ internal static class LogicalTypes
         UnionSchema => "a union",
         _ => "null",
     };
+
+    // The converter a schema names with "avrosharp.converter", without global::, or null when it names none.
+    private static string? NamedConverter(AvroSchema schema)
+    {
+        if (!schema.Properties.TryGetValue(ConverterProperty, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind == System.Text.Json.JsonValueKind.String && value.GetString() is { Length: > 0 } name
+            ? WithoutGlobal(name.Trim())
+            : throw new AvroException($"\"{ConverterProperty}\" must be a converter's full C# name, not {value.GetRawText()}.");
+    }
+
+    private static string WithoutGlobal(string name) => name.StartsWith("global::", StringComparison.Ordinal) ? name["global::".Length..] : name;
 
     /// <summary>A C# type as generated code writes it: a keyword or a <c>byte[]</c> as is, any other name after <c>global::</c>.</summary>
     internal static string QualifiedType(string type)

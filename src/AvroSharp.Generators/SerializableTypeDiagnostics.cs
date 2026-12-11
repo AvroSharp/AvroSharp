@@ -27,6 +27,7 @@ internal static class SerializableTypeDiagnostics
     public const string InitOnly = "AVROGEN115";
     public const string EnumValues = "AVROGEN116";
     public const string ReservedName = "AVROGEN117";
+    public const string InvalidConverter = "AVROGEN119";
 
     private const string Category = "AvroSharp";
 
@@ -64,6 +65,8 @@ internal static class SerializableTypeDiagnostics
 
     private static readonly DiagnosticDescriptor s_enumValues = new("AVROGEN116", "Enum values are not 0, 1, 2 and so on", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor s_invalidConverter = new("AVROGEN119", "Converter does not fit the member", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     private static readonly DiagnosticDescriptor s_reservedName = new("AVROGEN117", "Member has the name of a generated member", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     private static readonly Dictionary<string, DiagnosticDescriptor> s_descriptors = new DiagnosticDescriptor[]
@@ -86,6 +89,7 @@ internal static class SerializableTypeDiagnostics
         s_initOnly,
         s_enumValues,
         s_reservedName,
+        s_invalidConverter,
     }.ToDictionary(d => d.Id, StringComparer.Ordinal);
 
     // None for now: a misapplied attribute (AVROGEN112) would change the schema silently, so it is an error too.

@@ -402,6 +402,7 @@ This covers `AvroSerializer`, `AvroFileReader.Open<T>`, `AvroMessageReader.Creat
 | `[AvroDecimal(precision, scale)]` | `decimal` member | Required for `decimal`: Avro has no default precision. On `bytes`, or on `fixed` with `[AvroFixed]`. |
 | `[AvroFixed(size)]` with `Name` | `byte[]` member | A `fixed` type instead of `bytes`. The `Name` defaults to the member's name; the size is checked when writing. |
 | `[AvroLogicalType("timestamp-millis")]` | `DateTimeOffset`, `DateTime`, `TimeOnly`, `TimeSpan`, `DateOnly`, `long`, `int` or `string` member | Another logical type than the default for the member's type (§6.5.3). On a raw `long`, `int` or `string` it annotates the value, which the member keeps (`"avrosharp.logicalType": "raw"`). |
+| `[AvroConverter(typeof(C))]` | a member of the converter's `TValue`, or a list or dictionary of it | Reads and writes the value through the converter, as its `TAvro` (1.3.0, #268). `[assembly: AvroLogicalTypeConverter]` does it for every member of a type. |
 | `[AvroUnion(typeof(A), typeof(B), …)]` | property of type `object`, or of an abstract base class of the listed types | A union of the listed record types (and `null` when the member is nullable). Written by the value's runtime type, as `object?` unions are today. |
 | `[AvroEnumDefault]` | an enum member | The enum's `default` symbol, for readers that meet an unknown symbol. |
 | `[AvroFieldPosition(n)]` | property, field | The field's position (Avro's own `"order"` is the sort order), needed only when the fields are declared in more than one part of a partial type (see "Field order" below). |
@@ -482,7 +483,7 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - the type mapping above;
 - `[AvroUnion]` of records;
 - `AvroTypes`;
-- diagnostics AVROGEN101 to AVROGEN118.
+- diagnostics AVROGEN101 to AVROGEN119.
 
 **Where the first version is narrower than the design above:**
 - **`init`-only members** are an error (AVROGEN115). The readers assign properties after construction, and `IAvroReadable` refills an instance.
@@ -523,6 +524,7 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - AVROGEN116: enum values other than 0, 1, 2 and so on.
 - AVROGEN117: a member with the name of a member the generator adds.
 - AVROGEN118: code generation failed (an internal error, with the message).
+- AVROGEN119: a member's converter doesn't fit it (1.3.0, #268).
 
 All are errors. AVROGEN112 was a warning in the design, but a misapplied attribute silently changes the schema, and an error can become a warning later without breaking builds, not the other way round.
 

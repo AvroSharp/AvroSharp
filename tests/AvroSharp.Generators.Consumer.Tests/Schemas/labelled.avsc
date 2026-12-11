@@ -1,0 +1,4 @@
+{"type":"record","name":"Labelled","namespace":"consumer","fields":[
+  {"name":"label","type":{"type":"string","avrosharp.converter":"Conversions.LabelConverter"},"default":"none"},
+  {"name":"more","type":{"type":"map","values":{"type":"string","avrosharp.converter":"Conversions.LabelConverter"}}}
+]}

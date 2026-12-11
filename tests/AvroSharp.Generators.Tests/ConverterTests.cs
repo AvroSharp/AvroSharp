@@ -30,7 +30,7 @@ public class ConverterTests
         ]}
         """;
 
-    private const string Converters = """
+    internal const string Converters = """
         namespace Acme
         {
             public sealed class Country
@@ -61,6 +61,33 @@ public class ConverterTests
                 public Money FromAvro(decimal value) => new Money(value);
             }
 
+            public sealed class Text
+            {
+                public Text(string value) => Value = value;
+
+                public string Value { get; }
+            }
+
+            public readonly struct TextConverter : AvroSharp.Serialization.IAvroConverter<Text, string>
+            {
+                public string ToAvro(Text value) => value.Value;
+
+                public Text FromAvro(string value) => new Text(value);
+            }
+
+            public readonly struct RecordConverter : AvroSharp.Serialization.IAvroConverter<Text, Inner>
+            {
+                public Inner ToAvro(Text value) => new Inner();
+
+                public Text FromAvro(Inner value) => new Text("");
+            }
+
+            [AvroSharp.Serialization.AvroSerializable]
+            public partial class Inner
+            {
+                public int X { get; set; }
+            }
+
             // From the underlying long, not the built-in DateTimeOffset.
             public readonly struct MicrosConverter : AvroSharp.Serialization.IAvroConverter<System.TimeSpan, long>
             {
@@ -71,7 +98,7 @@ public class ConverterTests
         }
         """;
 
-    private static readonly string[] s_net10 =
+    internal static readonly string[] s_net10 =
         ["NET", "NETCOREAPP", "NET5_0_OR_GREATER", "NET6_0_OR_GREATER", "NET7_0_OR_GREATER", "NET8_0_OR_GREATER", "NET9_0_OR_GREATER", "NET10_0_OR_GREATER"];
 
     private static Dictionary<string, CodeGenConverter> Mapping() => new(StringComparer.Ordinal)
