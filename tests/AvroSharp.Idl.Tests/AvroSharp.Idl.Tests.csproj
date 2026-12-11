@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(TestTargetFrameworks)</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AvroSharp.Idl\AvroSharp.Idl.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\TestData\apache-avro\idl\**\*" LinkBase="TestData\idl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

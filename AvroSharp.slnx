@@ -18,6 +18,7 @@
     <Project Path="src/AvroSharp.Tool/AvroSharp.Tool.csproj" />
     <Project Path="src/AvroSharp/AvroSharp.csproj" />
     <Project Path="src/AvroSharp.Codecs/AvroSharp.Codecs.csproj" />
+    <Project Path="src/AvroSharp.Idl/AvroSharp.Idl.csproj" />
     <Project Path="src/AvroSharp.CodeGen/AvroSharp.CodeGen.csproj" />
     <Project Path="src/AvroSharp.Generators/AvroSharp.Generators.csproj" />
     <Project Path="src/AvroSharp.Confluent/AvroSharp.Confluent.csproj" />
@@ -43,6 +44,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/AvroSharp.Tests/AvroSharp.Tests.csproj" />
     <Project Path="tests/AvroSharp.Codecs.Tests/AvroSharp.Codecs.Tests.csproj" />
+    <Project Path="tests/AvroSharp.Idl.Tests/AvroSharp.Idl.Tests.csproj" />
     <Project Path="tests/AvroSharp.Interop.Tests/AvroSharp.Interop.Tests.csproj" />
     <Project Path="tests/AvroSharp.Generators.Tests/AvroSharp.Generators.Tests.csproj" />
     <Project Path="tests/AvroSharp.Generators.Consumer.Tests/AvroSharp.Generators.Consumer.Tests.csproj" />

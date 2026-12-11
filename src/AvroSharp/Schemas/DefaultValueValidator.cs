@@ -97,7 +97,9 @@ internal static class DefaultValueValidator
         AvroSchemaType.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
         AvroSchemaType.Int => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
         AvroSchemaType.Long => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
-        AvroSchemaType.Float or AvroSchemaType.Double => value.ValueKind == JsonValueKind.Number,
+        // Java writes a NaN or infinite default as the string "NaN", "Infinity" or "-Infinity" (#174).
+        AvroSchemaType.Float or AvroSchemaType.Double => value.ValueKind == JsonValueKind.Number
+            || (value.ValueKind == JsonValueKind.String && Generic.AvroJsonConventions.TryParseNonFinite(value.GetString(), out _)),
         AvroSchemaType.Bytes => value.ValueKind == JsonValueKind.String && IsByteString(value.GetString()!, -1),
         AvroSchemaType.String => value.ValueKind == JsonValueKind.String,
         _ => false,
