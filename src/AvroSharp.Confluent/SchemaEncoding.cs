@@ -63,7 +63,7 @@ internal static class SchemaEncoding
     private static bool SameLogicalType(AvroLogicalType? a, AvroLogicalType? b) =>
         a is null || b is null
             ? a is null && b is null
-            : a is DecimalLogicalType decimalA ? decimalA.Equals(b) : b is not DecimalLogicalType && a.Kind == b.Kind;
+            : a is DecimalLogicalType decimalA ? decimalA.Equals(b) : b is not DecimalLogicalType && a.Kind == b.Kind && string.Equals(a.Name, b.Name, System.StringComparison.Ordinal);
 
     private sealed class ByReference : IEqualityComparer<AvroSchema>
     {

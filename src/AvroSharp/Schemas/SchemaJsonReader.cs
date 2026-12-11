@@ -170,7 +170,7 @@ internal sealed class SchemaJsonReader
         return resolved;
     }
 
-    private static PrimitiveSchema ReadPrimitive(JsonElement element, AvroSchemaType type)
+    private PrimitiveSchema ReadPrimitive(JsonElement element, AvroSchemaType type)
     {
         if (TryReadLogicalOnly(element, type) is { } logical)
         {
@@ -197,7 +197,7 @@ internal sealed class SchemaJsonReader
 
     // {"type":"long","logicalType":"timestamp-micros"}, the usual shape, read without a dictionary of properties
     // (#135). Anything else (a decimal, other properties, a logical type that does not apply) takes the general path.
-    private static PrimitiveSchema? TryReadLogicalOnly(JsonElement element, AvroSchemaType type)
+    private PrimitiveSchema? TryReadLogicalOnly(JsonElement element, AvroSchemaType type)
     {
         JsonElement? logicalName = null;
         foreach (var property in element.EnumerateObject())
@@ -216,8 +216,8 @@ internal sealed class SchemaJsonReader
         }
 
         return logicalName is { } name
-            && AvroLogicalType.FromName(name.GetString()!) is { } logicalType
-            && IsValidTarget(logicalType, type, fixedSize: -1)
+            && FromName(name.GetString()!) is { } logicalType
+            && logicalType.IsValidFor(type, fixedSize: -1)
             ? new PrimitiveSchema(type, logicalType, null)
             : null;
     }
@@ -746,7 +746,7 @@ internal sealed class SchemaJsonReader
         return properties;
     }
 
-    private static AvroLogicalType? TakeLogicalType(Dictionary<string, JsonElement> properties, AvroSchemaType type, int fixedSize)
+    private AvroLogicalType? TakeLogicalType(Dictionary<string, JsonElement> properties, AvroSchemaType type, int fixedSize)
     {
         if (!properties.TryGetValue("logicalType", out var element) || element.ValueKind != JsonValueKind.String)
         {
@@ -761,8 +761,8 @@ internal sealed class SchemaJsonReader
         }
         else
         {
-            logicalType = AvroLogicalType.FromName(element.GetString()!);
-            if (logicalType is not null && !IsValidTarget(logicalType, type, fixedSize))
+            logicalType = FromName(element.GetString()!);
+            if (logicalType is not null && !logicalType.IsValidFor(type, fixedSize))
             {
                 logicalType = null;
             }
@@ -818,14 +818,9 @@ internal sealed class SchemaJsonReader
         return new DecimalLogicalType(precision, scale);
     }
 
-    private static bool IsValidTarget(AvroLogicalType logicalType, AvroSchemaType type, int fixedSize) => logicalType.Kind switch
-    {
-        AvroLogicalTypeKind.BigDecimal => type == AvroSchemaType.Bytes,
-        AvroLogicalTypeKind.Uuid => type == AvroSchemaType.String || (type == AvroSchemaType.Fixed && fixedSize == 16),
-        AvroLogicalTypeKind.Date or AvroLogicalTypeKind.TimeMillis => type == AvroSchemaType.Int,
-        AvroLogicalTypeKind.Duration => type == AvroSchemaType.Fixed && fixedSize == 12,
-        _ => type == AvroSchemaType.Long,
-    };
+    // The specification's logical types, then those of AvroSchemaParseOptions.LogicalTypes.
+    private AvroLogicalType? FromName(string name) =>
+        AvroLogicalType.FromName(name) ?? (_options.CustomByName is { } custom && custom.TryGetValue(name, out var logicalType) ? logicalType : null);
 
     private void Register(NamedSchema schema)
     {

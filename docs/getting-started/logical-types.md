@@ -114,6 +114,23 @@ To generate the underlying types (`int`, `long`, `string`, `byte[]`) instead of 
 
 The whole program is the [LogicalTypes sample](https://github.com/AvroSharp/AvroSharp/tree/main/samples/LogicalTypes).
 
+## Logical types of your own
+
+A schema may use a logical type the specification doesn't define, such as `{"type": "string", "logicalType": "iso-country"}`. As the specification says, a parser that doesn't know it ignores it: `schema.LogicalType` is `null`, the name stays in `schema.Properties["logicalType"]`, and values are plain strings.
+
+- **Generated code** reads and writes such a value as a type of yours through a converter: see [converters for logical types](../code-generation.md#converters-for-logical-types).
+- **Inspecting schemas:** register the logical type with the parser, and it becomes the schema's `LogicalType`, of kind `AvroLogicalTypeKind.Custom`. On a type it isn't valid for, it's ignored, as the specification's are:
+
+  ```csharp
+  var country = AvroLogicalType.Create("iso-country", AvroSchemaType.String);
+  var options = new AvroSchemaParseOptions { LogicalTypes = [country] };
+
+  var schema = AvroSchema.Parse("""{"type": "string", "logicalType": "iso-country"}""", options);
+  // schema.LogicalType == country
+  ```
+
+  Values keep their underlying type: the generic model, the binary and JSON encodings, and schema resolution don't change. The schema is written back with its `"logicalType"`. `AvroSchemaCompatibility` warns when the writer's and the reader's logical types differ, as it does for the specification's.
+
 ## Next
 
 - [Getting started](index.md), [container files](containers.md), [schema evolution](schema-evolution.md) and [JSON](json.md).

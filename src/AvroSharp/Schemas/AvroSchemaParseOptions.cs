@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace AvroSharp.Schemas;
 
@@ -64,4 +65,40 @@ public sealed class AvroSchemaParseOptions
     /// schema is always an error. Defaults to <see langword="false"/>.
     /// </summary>
     public bool AllowIdenticalRedefinitions { get; init; }
+
+    /// <summary>
+    /// Gets logical types of your own (<see cref="AvroLogicalType.Create(string, AvroSchemaType[])"/>), which the parser
+    /// reads into <see cref="AvroSchema.LogicalType"/> as it reads the specification's: a schema whose
+    /// <c>"logicalType"</c> has one's name, on a type it is valid for, gets it, and loses the <c>"logicalType"</c>
+    /// property. Without it, such a logical type is unknown, and stays among the schema's
+    /// <see cref="AvroSchema.Properties"/>. Defaults to <see langword="null"/>: none.
+    /// </summary>
+    /// <exception cref="ArgumentException">A logical type is not one of your own, or two have the same name.</exception>
+    public IReadOnlyList<AvroLogicalType>? LogicalTypes
+    {
+        get;
+        init
+        {
+            Dictionary<string, AvroLogicalType>? byName = null;
+            foreach (var logicalType in value ?? [])
+            {
+                ArgumentNullException.ThrowIfNull(logicalType, nameof(value));
+                if (logicalType.Kind != AvroLogicalTypeKind.Custom)
+                {
+                    throw new ArgumentException($"'{logicalType.Name}' is a logical type of the Avro specification, which the parser knows already: LogicalTypes takes those of AvroLogicalType.Create.", nameof(value));
+                }
+
+                if (!(byName ??= new(StringComparer.Ordinal)).TryAdd(logicalType.Name, logicalType))
+                {
+                    throw new ArgumentException($"LogicalTypes has more than one logical type named '{logicalType.Name}'.", nameof(value));
+                }
+            }
+
+            field = value;
+            CustomByName = byName;
+        }
+    }
+
+    /// <summary>Gets <see cref="LogicalTypes"/> by name, or <see langword="null"/> when there are none.</summary>
+    internal Dictionary<string, AvroLogicalType>? CustomByName { get; private init; }
 }

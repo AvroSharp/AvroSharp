@@ -1,5 +1,5 @@
 // Logical types: a generated record with dates, times, timestamps, decimals and a uuid, the same values in the generic
-// model, and what happens to values that don't fit the logical type's precision.
+// model, what happens to values that don't fit the logical type's precision, and a logical type of your own.
 using System;
 using AvroSharp;
 using AvroSharp.Generic;
@@ -76,6 +76,13 @@ var precise = new DateTimeOffset(2026, 9, 30, 12, 5, 12, 345, TimeSpan.Zero).Add
 var rounded = Payment.FromAvroBytes(new Payment { AuthorizedAt = precise, CapturedAt = precise }.ToAvroBytes());
 Console.WriteLine($"timestamp-millis: {rounded.AuthorizedAt:HH:mm:ss.fffffff}, timestamp-micros: {rounded.CapturedAt:HH:mm:ss.fffffff}");
 ok &= rounded.AuthorizedAt == precise.AddTicks(-6_789) && rounded.CapturedAt == precise.AddTicks(-9);
+
+var country = AvroLogicalType.Create("iso-country", AvroSchemaType.String);
+var options = new AvroSchemaParseOptions { LogicalTypes = [country] };
+
+var schema = AvroSchema.Parse("""{"type": "string", "logicalType": "iso-country"}""", options);
+// schema.LogicalType == country
+ok &= schema.LogicalType == country && AvroSchema.Parse("""{"type": "string", "logicalType": "iso-country"}""").LogicalType is null;
 
 Console.WriteLine(ok ? "OK" : "FAILED");
 return ok ? 0 : 1;

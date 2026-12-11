@@ -12,3 +12,7 @@ AvroSharp.Serialization.AvroLogicalTypeConverterAttribute
 AvroSharp.Serialization.AvroLogicalTypeConverterAttribute.AvroLogicalTypeConverterAttribute(string! logicalType, System.Type! converterType) -> void
 AvroSharp.Serialization.AvroLogicalTypeConverterAttribute.ConverterType.get -> System.Type!
 AvroSharp.Serialization.AvroLogicalTypeConverterAttribute.LogicalType.get -> string!
+AvroSharp.Schemas.AvroLogicalTypeKind.Custom = 13 -> AvroSharp.Schemas.AvroLogicalTypeKind
+AvroSharp.Schemas.AvroSchemaParseOptions.LogicalTypes.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.AvroLogicalType!>?
+AvroSharp.Schemas.AvroSchemaParseOptions.LogicalTypes.init -> void
+static AvroSharp.Schemas.AvroLogicalType.Create(string! name, params AvroSharp.Schemas.AvroSchemaType[]! validFor) -> AvroSharp.Schemas.AvroLogicalType!
