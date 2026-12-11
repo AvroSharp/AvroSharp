@@ -16,7 +16,16 @@ namespace AvroSharp.CodeGen;
 /// Whether the type declares constructors. When it doesn't, the generator declares the public parameterless one the
 /// compiler would have added, which the readers' own constructor would otherwise take away.
 /// </param>
-internal sealed record DeclaredRecord(RecordSchema Schema, string? Namespace, string Name, bool IsRecordClass, IReadOnlyList<string> Members, bool DeclaresConstructors);
+/// <param name="Flattened">
+/// The members whose fields are flattened into the record (#270), outer ones first; <see cref="Members"/> reach their
+/// fields through them, as <c>Audit.CreatedBy</c>.
+/// </param>
+internal sealed record DeclaredRecord(RecordSchema Schema, string? Namespace, string Name, bool IsRecordClass, IReadOnlyList<string> Members, bool DeclaresConstructors, IReadOnlyList<DeclaredFlattened>? Flattened = null);
+
+/// <summary>A member whose type's fields are flattened into a <see cref="DeclaredRecord"/>.</summary>
+/// <param name="Path">The member, from the record, as <c>Audit</c> or <c>Audit.Inner</c>.</param>
+/// <param name="Type">The member's C# type, which has an accessible parameterless constructor.</param>
+internal sealed record DeclaredFlattened(string Path, string Type);
 
 /// <summary>A C# enum the user declared, which a <see cref="DeclaredRecord"/> uses for an Avro enum.</summary>
 /// <param name="AvroFullName">The Avro enum's full name.</param>

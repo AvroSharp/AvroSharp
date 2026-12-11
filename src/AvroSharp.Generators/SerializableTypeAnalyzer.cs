@@ -37,6 +37,14 @@ internal sealed class SerializableTypeAnalyzer
     private const string FieldPositionAttribute = Attributes + "AvroFieldPositionAttribute";
     private const string DefaultsAttribute = Attributes + "AvroSerializableDefaultsAttribute";
     private const string ConverterAttribute = Attributes + "AvroConverterAttribute";
+    private const string DerivedTypeAttribute = Attributes + "AvroDerivedTypeAttribute";
+    private const string FlattenAttribute = Attributes + "AvroFlattenAttribute";
+
+    // The attributes that say how a member's value is written, which a flattened member has none of.
+    private static readonly string[] s_valueAttributes =
+    [
+        NameAttribute, AliasAttribute, DocAttribute, DefaultAttribute, DecimalAttribute, FixedAttribute, LogicalTypeAttribute, UnionAttribute, ConverterAttribute,
+    ];
 
     private const int CamelCase = 1;
 
@@ -130,7 +138,17 @@ internal sealed class SerializableTypeAnalyzer
 
         var records = new Dictionary<string, RecordSchema>(StringComparer.Ordinal);
         Collect(schema, records);
-        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), r.Type.Name, r.Type.IsRecord, [.. r.Members.Select(m => Identifier(m.Name))], r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared))).ToList();
+        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), r.Type.Name, r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened)).ToList();
+        var unionTypes = new Dictionary<UnionSchema, string>(new ReferenceComparer<UnionSchema>());
+        for (var i = 0; i < declared.Count; i++)
+        {
+            for (var j = 0; j < _records[i].Members.Count; j++)
+            {
+                var member = _records[i].Members[j];
+                MapUnionTypes(MemberType(member), declared[i].Schema.Fields[j].Schema, Attribute(member, UnionAttribute) is not null, unionTypes);
+            }
+        }
+
         var options = new CodeGenOptions
         {
             LanguageVersion = languageVersion,
@@ -140,14 +158,14 @@ internal sealed class SerializableTypeAnalyzer
             Converters = _converters.Count == 0 ? null : [.. _converters.Values],
         };
 
-        if (!CheckMemberTypes(declared, options))
+        if (!CheckMemberTypes(declared, options, unionTypes))
         {
             return null;
         }
 
         try
         {
-            return CSharpCodeGenerator.GenerateDeclared([declared[0]], declared, _enums, options)[0].Text;
+            return CSharpCodeGenerator.GenerateDeclared([declared[0]], declared, _enums, options, unionTypes)[0].Text;
         }
         catch (Exception ex) when (ex is AvroException or ArgumentException or InvalidOperationException)
         {
@@ -158,7 +176,7 @@ internal sealed class SerializableTypeAnalyzer
 
     // A member must be of the type its field is read as. The mapping is built to agree, so a mismatch is a type this
     // version can't map (TimeSpan on .NET 8, or a logical type on a raw number).
-    private bool CheckMemberTypes(List<DeclaredRecord> declared, CodeGenOptions options)
+    private bool CheckMemberTypes(List<DeclaredRecord> declared, CodeGenOptions options, Dictionary<UnionSchema, string> unionTypes)
     {
         var plain = new CodeGenOptions
         {
@@ -172,7 +190,7 @@ internal sealed class SerializableTypeAnalyzer
         var ok = true;
         for (var i = 0; i < declared.Count; i++)
         {
-            var expected = CSharpCodeGenerator.DeclaredFieldTypes(declared[i], declared, _enums, plain);
+            var expected = CSharpCodeGenerator.DeclaredFieldTypes(declared[i], declared, _enums, plain, unionTypes);
             var members = _records[i].Members;
             for (var j = 0; j < members.Count; j++)
             {
@@ -189,6 +207,53 @@ internal sealed class SerializableTypeAnalyzer
         }
 
         return ok;
+    }
+
+    // The unions whose member type is a base class of the branches ([AvroDerivedType], or [AvroUnion] on a member that
+    // is not an object), with that type: the member itself, nullable, or a list's or dictionary's values (#270).
+    private static void MapUnionTypes(ITypeSymbol type, AvroSchema schema, bool unionAttribute, Dictionary<UnionSchema, string> unionTypes)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+        {
+            return;
+        }
+
+        type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        if (schema is UnionSchema union)
+        {
+            if ((unionAttribute && type.SpecialType != SpecialType.System_Object) || (!unionAttribute && DerivedTypes(type) is not null))
+            {
+                unionTypes[union] = type.ToDisplayString(s_typeFormat);
+            }
+
+            return;
+        }
+
+        if (type is not INamedTypeSymbol { IsGenericType: true } named)
+        {
+            return;
+        }
+
+        var definition = named.OriginalDefinition.ToDisplayString();
+        if (schema is ArraySchema array && string.Equals(definition, "System.Collections.Generic.List<T>", StringComparison.Ordinal))
+        {
+            MapElementUnionTypes(named.TypeArguments[0], array.Items, unionTypes);
+        }
+        else if (schema is MapSchema map && string.Equals(definition, "System.Collections.Generic.Dictionary<TKey, TValue>", StringComparison.Ordinal))
+        {
+            MapElementUnionTypes(named.TypeArguments[1], map.Values, unionTypes);
+        }
+    }
+
+    private static void MapElementUnionTypes(ITypeSymbol type, AvroSchema schema, Dictionary<UnionSchema, string> unionTypes)
+    {
+        if (schema is UnionSchema union && DerivedTypes(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)) is not null)
+        {
+            unionTypes[union] = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(s_typeFormat);
+            return;
+        }
+
+        MapUnionTypes(type, schema, unionAttribute: false, unionTypes);
     }
 
     private static void Collect(AvroSchema schema, Dictionary<string, RecordSchema> records)
@@ -262,7 +327,8 @@ internal sealed class SerializableTypeAnalyzer
 
         CheckName(name, ns, type);
         var members = Members(type);
-        _records.Add(new RecordInfo(type, fullName, members));
+        var record = new RecordInfo(type, fullName);
+        _records.Add(record);
 
         Json.WriteStartObject();
         Json.WriteString("type", "record");
@@ -271,17 +337,88 @@ internal sealed class SerializableTypeAnalyzer
         WriteDoc(Named<string>(attribute, "Doc") ?? Summary(type));
         WriteAliases(type);
         Json.WriteStartArray("fields");
-        var naming = attribute.NamedArguments.Any(a => string.Equals(a.Key, "FieldNames", StringComparison.Ordinal))
-            ? Named<int?>(attribute, "FieldNames") ?? 0
-            : _assemblyNaming;
         var names = new HashSet<string>(StringComparer.Ordinal);
+        var flattening = new List<INamedTypeSymbol> { type };
         foreach (var member in members)
         {
-            WriteField(member, naming, names);
+            WriteMember(record, member, Naming(attribute), names, string.Empty, flattening);
         }
 
         Json.WriteEndArray();
         Json.WriteEndObject();
+    }
+
+    private int Naming(AttributeData serializable) =>
+        serializable.NamedArguments.Any(a => string.Equals(a.Key, "FieldNames", StringComparison.Ordinal))
+            ? Named<int?>(serializable, "FieldNames") ?? 0
+            : _assemblyNaming;
+
+    // A field, or the fields of a flattened member's type in its place (#270).
+    private void WriteMember(RecordInfo record, ISymbol member, int naming, HashSet<string> names, string prefix, List<INamedTypeSymbol> flattening)
+    {
+        var path = prefix + Identifier(member.Name);
+        if (Attribute(member, FlattenAttribute) is null)
+        {
+            record.Members.Add(member);
+            record.Paths.Add(path);
+            WriteField(member, naming, names);
+            return;
+        }
+
+        if (FlattenedType(member, flattening) is not { } type)
+        {
+            return;
+        }
+
+        record.Flattened.Add(new DeclaredFlattened(path, type.ToDisplayString(s_typeFormat)));
+        var innerNaming = Naming(type.GetAttributes().First(a => Is(a, AttributeName)));
+        flattening.Add(type);
+        foreach (var inner in Members(type))
+        {
+            WriteMember(record, inner, innerNaming, names, path + ".", flattening);
+        }
+
+        flattening.RemoveAt(flattening.Count - 1);
+    }
+
+    // The type of a flattened member, or null after reporting why it can't be flattened.
+    private INamedTypeSymbol? FlattenedType(ISymbol member, List<INamedTypeSymbol> flattening)
+    {
+        foreach (var attribute in s_valueAttributes.Where(a => Attribute(member, a) is not null))
+        {
+            var shortName = attribute.Substring(Attributes.Length, attribute.Length - Attributes.Length - "Attribute".Length);
+            Report(SerializableTypeDiagnostics.MisappliedAttribute, $"[{shortName}] does not apply to {member.Name}, whose fields are flattened into the record by [AvroFlatten]: remove it, or put it on the flattened type's members.", member);
+        }
+
+        var type = MemberType(member);
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } || type.NullableAnnotation == NullableAnnotation.Annotated)
+        {
+            Report(SerializableTypeDiagnostics.FlattenMismatch, $"{member.Name} is nullable, but [AvroFlatten] puts its fields into the record, which then always has them: make it not nullable.", member);
+            return null;
+        }
+
+        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || named.GetAttributes().All(a => !Is(a, AttributeName)))
+        {
+            Report(SerializableTypeDiagnostics.FlattenMismatch, $"[AvroFlatten] is for a member of an [AvroSerializable] class; {member.Name} is a {type.ToDisplayString()}.", member);
+            return null;
+        }
+
+        if (flattening.Contains(named, SymbolEqualityComparer.Default))
+        {
+            Report(SerializableTypeDiagnostics.FlattenMismatch, $"[AvroFlatten] on {member.Name} flattens {named.Name} into itself.", member);
+            return null;
+        }
+
+        var accessible = named.InstanceConstructors.Any(c => c.Parameters.IsEmpty
+            && (c.DeclaredAccessibility == Accessibility.Public
+                || (c.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal && SymbolEqualityComparer.Default.Equals(c.ContainingAssembly, _compilation.Assembly))));
+        if (!accessible || !CheckDeclaredType(named, []))
+        {
+            Report(SerializableTypeDiagnostics.FlattenMismatch, $"[AvroFlatten] on {member.Name} needs {named.Name} to have a parameterless constructor, which readers create it with, and an [AvroSerializable] without errors.", member);
+            return null;
+        }
+
+        return named;
     }
 
     /// <summary>The fields' members: public settable properties and public fields, base types first, in order.</summary>
@@ -437,6 +574,13 @@ internal sealed class SerializableTypeAnalyzer
             type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
         }
 
+        if (DerivedTypes(type) is { } derived)
+        {
+            WriteBranches(member, type, derived, nullable, $"[AvroDerivedType] list of {type.Name}");
+            attributes.ReportUnused(this);
+            return nullable;
+        }
+
         if (nullable)
         {
             Json.WriteStartArray();
@@ -453,42 +597,94 @@ internal sealed class SerializableTypeAnalyzer
         return nullable;
     }
 
-    private bool WriteUnion(ISymbol member, ITypeSymbol type, AttributeData union)
+    /// <summary>The types an <c>[AvroDerivedType]</c> base lists, in order, or <see langword="null"/> for another type.</summary>
+    private static List<ITypeSymbol?>? DerivedTypes(ITypeSymbol type)
     {
-        if (type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).SpecialType != SpecialType.System_Object)
+        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } named)
         {
-            Report(SerializableTypeDiagnostics.UnionMismatch, $"[AvroUnion] is for object members; {member.Name} is a {type.ToDisplayString()}.", member);
+            return null;
         }
 
-        var nullable = type.NullableAnnotation == NullableAnnotation.Annotated;
+        var derived = named.GetAttributes().Where(a => Is(a, DerivedTypeAttribute)).Select(a => a.ConstructorArguments.FirstOrDefault().Value as ITypeSymbol).ToList();
+        return derived.Count == 0 ? null : derived;
+    }
+
+    private static bool DerivesFrom(ITypeSymbol type, ITypeSymbol baseType) =>
+        baseType.TypeKind == TypeKind.Interface
+            ? type.AllInterfaces.Contains(baseType, SymbolEqualityComparer.Default)
+            : BaseTypes(type).Contains(baseType, SymbolEqualityComparer.Default);
+
+    private static IEnumerable<ITypeSymbol> BaseTypes(ITypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            yield return current;
+        }
+    }
+
+    /// <summary>
+    /// A union of record types, with null first when <paramref name="nullable"/>. Each must derive from
+    /// <paramref name="baseType"/> (when it isn't <see langword="null"/>, for <c>object</c>), and none from one before it,
+    /// which a value of it would be written as.
+    /// </summary>
+    private void WriteBranches(ISymbol member, ITypeSymbol? baseType, List<ITypeSymbol?> branches, bool nullable, string list)
+    {
         Json.WriteStartArray();
         if (nullable)
         {
             Json.WriteStringValue("null");
         }
 
-        var branches = union.ConstructorArguments.FirstOrDefault().Values;
-        if (branches.IsDefaultOrEmpty)
+        if (branches.Count == 0)
         {
-            Report(SerializableTypeDiagnostics.UnionMismatch, $"The [AvroUnion] of {member.Name} lists no types.", member);
+            Report(SerializableTypeDiagnostics.UnionMismatch, $"The {list} of {member.Name} has no types.", member);
         }
-        else
+
+        for (var i = 0; i < branches.Count; i++)
         {
-            foreach (var branch in branches)
+            var branch = branches[i];
+            if (branch is not INamedTypeSymbol { TypeKind: TypeKind.Class } branchType || (baseType is not null && !DerivesFrom(branchType, baseType)))
             {
-                if (branch.Value is INamedTypeSymbol branchType && branchType.TypeKind == TypeKind.Class)
-                {
-                    WriteRecordReference(branchType, member);
-                }
-                else
-                {
-                    Report(SerializableTypeDiagnostics.UnionMismatch, $"The [AvroUnion] of {member.Name} lists {branch.Value}, which is not an [AvroSerializable] class.", member);
-                    Json.WriteStringValue("null");
-                }
+                var required = baseType is null ? "an [AvroSerializable] class" : $"an [AvroSerializable] class that derives from {baseType.Name}";
+                Report(SerializableTypeDiagnostics.UnionMismatch, $"The {list} of {member.Name} has {branch?.ToDisplayString() ?? "a type that doesn't exist"}, which is not {required}.", member);
+                Json.WriteStringValue("null");
+                continue;
             }
+
+            if (branches.Take(i).OfType<INamedTypeSymbol>().FirstOrDefault(earlier => DerivesFrom(branchType, earlier)) is { } before)
+            {
+                Report(
+                    SerializableTypeDiagnostics.UnionMismatch,
+                    SymbolEqualityComparer.Default.Equals(before, branchType)
+                        ? $"The {list} of {member.Name} has {branchType.Name} twice."
+                        : $"The {list} of {member.Name} has {branchType.Name} after {before.Name}, which it derives from, so a {branchType.Name} would be written as a {before.Name}: list {branchType.Name} first.",
+                    member);
+            }
+
+            WriteRecordReference(branchType, member);
         }
 
         Json.WriteEndArray();
+    }
+
+    private bool WriteUnion(ISymbol member, ITypeSymbol type, AttributeData union)
+    {
+        // An object, or a base class or interface of the branches (#270).
+        var unannotated = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        ITypeSymbol? baseType = null;
+        if (unannotated.SpecialType != SpecialType.System_Object)
+        {
+            if (unannotated is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: SpecialType.None })
+            {
+                Report(SerializableTypeDiagnostics.UnionMismatch, $"[AvroUnion] is for object members, or members of a base class or interface of its types; {member.Name} is a {type.ToDisplayString()}.", member);
+            }
+
+            baseType = unannotated;
+        }
+
+        var nullable = type.NullableAnnotation == NullableAnnotation.Annotated;
+        var branches = union.ConstructorArguments.FirstOrDefault();
+        WriteBranches(member, baseType, branches.Kind == TypedConstantKind.Array && !branches.Values.IsDefault ? [.. branches.Values.Select(b => b.Value as ITypeSymbol)] : [], nullable, "[AvroUnion]");
         return nullable;
     }
 
@@ -782,6 +978,12 @@ internal sealed class SerializableTypeAnalyzer
         {
             nullable = true;
             type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        }
+
+        if (DerivedTypes(type) is { } derived)
+        {
+            WriteBranches(member, type, derived, nullable, $"[AvroDerivedType] list of {type.Name}");
+            return;
         }
 
         if (nullable)
@@ -1200,13 +1402,20 @@ internal sealed class SerializableTypeAnalyzer
         public string? LogicalType { get; } = logicalType;
     }
 
-    private sealed class RecordInfo(INamedTypeSymbol type, string fullName, List<ISymbol> members)
+    private sealed class RecordInfo(INamedTypeSymbol type, string fullName)
     {
         public INamedTypeSymbol Type { get; } = type;
 
         public string FullName { get; } = fullName;
 
-        public List<ISymbol> Members { get; } = members;
+        /// <summary>Gets the member of each field, in field order; a flattened member's fields are its type's members.</summary>
+        public List<ISymbol> Members { get; } = [];
+
+        /// <summary>Gets the C# path to each field's member, as <c>Audit.CreatedBy</c> through a flattened member.</summary>
+        public List<string> Paths { get; } = [];
+
+        /// <summary>Gets the flattened members, outer ones first.</summary>
+        public List<DeclaredFlattened> Flattened { get; } = [];
     }
 
     /// <summary>A member's mapping attributes, and whether each was used, so one that doesn't apply is reported.</summary>

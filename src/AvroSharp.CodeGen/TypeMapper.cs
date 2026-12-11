@@ -12,7 +12,7 @@ namespace AvroSharp.CodeGen;
 /// <c>object?</c>, or to a struct generated in its record (<see cref="CodeGenUnionType.Struct"/>), which
 /// <see cref="RegisterUnions"/> names before the record's code is generated.
 /// </remarks>
-internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null)
+internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null)
 {
     private readonly UnionRegistry _registry = unions ?? new UnionRegistry();
     private Dictionary<UnionSchema, UnionStruct> Structs => _registry.Structs;
@@ -23,6 +23,14 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <c>[AvroSerializable]</c>, whose members have the types the user declared.
     /// </summary>
     public bool StructUnions => !declaredTypes && options.UnionTypes == CodeGenUnionType.Struct && !options.ApacheCompatible;
+
+    /// <summary>
+    /// Gets the C# type a declared type gives a union of records (a base class of its branches, #270), or
+    /// <see langword="null"/>. Such a union is written by the value's runtime type, as an <c>object?</c> union is,
+    /// also when it has one branch.
+    /// </summary>
+    public string? DeclaredUnionType(AvroSchema schema) =>
+        schema is UnionSchema union && declaredUnions is not null && declaredUnions.TryGetValue(union, out var type) ? type : null;
 
     /// <summary>Gets the struct of a union, or <see langword="null"/> when it has none.</summary>
     public UnionStruct? StructOf(AvroSchema schema) => schema is UnionSchema union && Structs.TryGetValue(union, out var found) ? found : null;
@@ -243,7 +251,7 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     public (string Suffix, int ValueIndex)? NullableHelper(UnionSchema union)
     {
         var (nullIndex, others) = Classify(union);
-        if (nullIndex < 0 || others.Count != 1 || union.Branches.Count != 2)
+        if (nullIndex < 0 || others.Count != 1 || union.Branches.Count != 2 || DeclaredUnionType(union) is not null)
         {
             return null;
         }
@@ -627,6 +635,11 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     private string UnionType(UnionSchema union)
     {
         var (nullIndex, others) = Classify(union);
+        if (DeclaredUnionType(union) is { } declared)
+        {
+            return nullIndex < 0 ? declared : Nullable(declared);
+        }
+
         if (others.Count == 1)
         {
             var branch = union.Branches[others[0]];
