@@ -10,7 +10,7 @@ namespace AvroSharp.Generators;
 /// <summary>
 /// The MSBuild properties that configure the generator, as the <see cref="CodeGenOptions"/> they set and the CLI's
 /// options name them: <c>AvroSharpNamespace</c> (<c>--namespace</c>), <c>AvroSharpNamespaceMap</c>
-/// (<c>--namespace-map</c>, entries separated by <c>;</c>), <c>AvroSharpLogicalTypes</c> (<c>native</c> or <c>raw</c>),
+/// (<c>--namespace-map</c>, entries separated by <c>;</c>), <c>AvroSharpLogicalTypes</c> (<c>native</c>, <c>raw</c> or <c>extended</c>),
 /// <c>AvroSharpPropertyNames</c> (<c>pascal</c> or <c>avro</c>), <c>AvroSharpApacheCompatible</c> (<c>true</c> or
 /// <c>false</c>), <c>AvroSharpRequiredMembers</c> (<c>true</c> or <c>false</c>), <c>AvroSharpTypeKind</c> (<c>class</c>
 /// or <c>record</c>), <c>AvroSharpAccessibility</c> (<c>public</c> or <c>internal</c>) and <c>AvroSharpSealedTypes</c>
@@ -22,7 +22,7 @@ namespace AvroSharp.Generators;
 /// <remarks>Compared by value, so the incremental pipeline reuses its output while the properties are unchanged.</remarks>
 internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 {
-    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, EquatableArray<string> converters, bool raw, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
+    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, EquatableArray<string> converters, LogicalTypeMapping logicalTypes, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
     {
         Collections = collections;
         InternalTypes = internalTypes;
@@ -31,7 +31,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         NamespaceMapEntries = namespaceMap;
         TypeOverrideEntries = typeOverrides;
         ConverterEntries = converters;
-        Raw = raw;
+        LogicalTypes = logicalTypes;
         Apache = apache;
         PropertyNames = propertyNames;
         RequiredMembers = requiredMembers;
@@ -50,7 +50,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
     // The valid entries, as logical-type=Converter.Name, in the order given; the compilation resolves them (ConverterResolver).
     public EquatableArray<string> ConverterEntries { get; }
 
-    public bool Raw { get; }
+    public LogicalTypeMapping LogicalTypes { get; }
 
     public bool Apache { get; }
 
@@ -82,7 +82,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
     {
         var warnings = new List<string>();
         var ns = Get(options, "AvroSharpNamespace");
-        var raw = string.Equals(Choice(options, "AvroSharpLogicalTypes", ["native", "raw"], "native", warnings), "raw", StringComparison.Ordinal);
+        var logicalTypes = Mapping(Choice(options, "AvroSharpLogicalTypes", ["native", "raw", "extended"], "native", warnings));
         var apache = string.Equals(Choice(options, "AvroSharpApacheCompatible", ["true", "false"], "false", warnings), "true", StringComparison.Ordinal);
         PropertyNaming? naming = Choice(options, "AvroSharpPropertyNames", ["pascal", "avro"], null, warnings) switch
         {
@@ -101,7 +101,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         var collections = CollectionTypeOf(Choice(options, "AvroSharpCollectionType", ["list", "array", "readonlylist"], "list", warnings)) ?? CodeGenCollectionType.List;
         var overrides = Get(options, "_AvroSharpTypeOverrides") ?? Get(options, "AvroSharpTypeOverrides");
         var converters = Get(options, "_AvroSharpLogicalTypeConverters") ?? Get(options, "AvroSharpLogicalTypeConverters");
-        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), ConvertersOf(converters, warnings), raw, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
+        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), ConvertersOf(converters, warnings), logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
     }
 
     internal static CodeGenCollectionType? CollectionTypeOf(string? value) => value switch
@@ -118,7 +118,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         && NamespaceMapEntries.Equals(other.NamespaceMapEntries)
         && TypeOverrideEntries.Equals(other.TypeOverrideEntries)
         && ConverterEntries.Equals(other.ConverterEntries)
-        && Raw == other.Raw
+        && LogicalTypes == other.LogicalTypes
         && Apache == other.Apache
         && PropertyNames == other.PropertyNames
         && RequiredMembers == other.RequiredMembers
@@ -213,6 +213,14 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 
         return new EquatableArray<string>(entries);
     }
+
+    /// <summary>An <c>AvroSharpLogicalTypes</c> value the generator accepts, as the mapping it names.</summary>
+    internal static LogicalTypeMapping Mapping(string? value) => value switch
+    {
+        "raw" => LogicalTypeMapping.Raw,
+        "extended" => LogicalTypeMapping.Extended,
+        _ => LogicalTypeMapping.Native,
+    };
 
     private static EquatableArray<string> ConvertersOf(string? value, List<string> warnings)
     {

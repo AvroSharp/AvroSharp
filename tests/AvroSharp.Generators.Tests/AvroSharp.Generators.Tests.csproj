@@ -26,6 +26,7 @@
     <!-- Random values of any schema, shared with the interop and consumer tests. -->
     <Compile Include="..\AvroSharp.Interop.Tests\RandomValues.cs" Link="RandomValues.cs" />
     <None Include="..\AvroSharp.Generators.Consumer.Tests\Schemas\*.avsc" Link="ConsumerSchemas\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\TestData\java-avro\logical.avsc;..\TestData\java-avro\logical.avro" Link="TestData\java-avro\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

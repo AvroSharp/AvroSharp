@@ -19,7 +19,7 @@ public class CommandLineTests
     }
 
     [Test]
-    [Arguments("gen", "--output <output> (REQUIRED)", "--namespace", "--logical-types <native|raw>", "--property-names <avro|pascal>", "--apache-compatible", "--no-nullable", "--no-date-only", "--language-version")]
+    [Arguments("gen", "--output <output> (REQUIRED)", "--namespace", "--logical-types <extended|native|raw>", "--property-names <avro|pascal>", "--apache-compatible", "--no-nullable", "--no-date-only", "--language-version")]
     [Arguments("schema canonical", "avrosharp schema canonical <inputs>... [options]", "--reference", "standard input", "", "", "", "", "")]
     [Arguments("schema fingerprint", "--algorithm <crc64|md5|sha256>", "--format <base64|decimal|hex>", "--reference", "", "", "", "", "")]
     public async Task CommandHelp_DescribesEveryOption(string command, string a, string b, string c, string d, string e, string f, string g, string h)

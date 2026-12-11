@@ -114,7 +114,7 @@ public class MSBuildPropertyTests
         await Assert.That(warnings.Select(d => d.GetMessage(CultureInfo.InvariantCulture))).IsEquivalentTo(
             new[]
             {
-                "AvroSharpLogicalTypes is 'rwa', which is not native or raw; native is used.",
+                "AvroSharpLogicalTypes is 'rwa', which is not native or raw or extended; native is used.",
                 "AvroSharpApacheCompatible is 'yes', which is not true or false; false is used.",
                 "AvroSharpPropertyNames is 'camel', which is not pascal or avro; the default is used.",
                 "AvroSharpNamespaceMap has 'nocolon', which is not avro.namespace:CSharp.Namespace (names separated by dots, on both sides of the colon); it is ignored.",

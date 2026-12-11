@@ -44,7 +44,7 @@ ok &= copy.CapturedAt == payment.CapturedAt && copy.TerminalTime == payment.Term
 ok &= copy.Amount == payment.Amount && copy.ExchangeRate == payment.ExchangeRate;
 ```
 
-`time-micros` and `local-timestamp-micros` map the same way. `duration`, `timestamp-nanos`, `big-decimal` and decimals with a precision above 28 keep their underlying type; [the type mapping](../code-generation.md#type-mapping) lists them all.
+`time-micros` and `local-timestamp-micros` map the same way. `duration`, `timestamp-nanos`, `local-timestamp-nanos`, `big-decimal` and decimals with a precision above 28 keep their underlying type, unless `<AvroSharpLogicalTypes>extended</AvroSharpLogicalTypes>` gives them AvroSharp's types: `AvroDecimal`, `AvroDuration` and `AvroNanoTimestamp`. [The type mapping](../code-generation.md#type-mapping) lists them all.
 
 ## The same values in the generic model
 

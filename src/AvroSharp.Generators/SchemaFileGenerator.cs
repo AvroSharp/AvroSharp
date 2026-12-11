@@ -131,7 +131,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         TypeOverrides = settings.TypeOverrides,
         LogicalTypeConverters = converters.Options,
         Converters = converters.Converters,
-        LogicalTypes = settings.Raw ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
+        LogicalTypes = settings.LogicalTypes,
         TargetHasDateOnly = hasDateOnly,
         ApacheCompatible = settings.Apache && hasApache,
         NullableAnnotations = language >= 8,

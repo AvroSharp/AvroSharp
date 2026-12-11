@@ -410,7 +410,7 @@ public class GeneratedCodeReviewTests
         var (sources, generatorDiagnostics, _) = GeneratorHarness.Run([("bad.avsc", schema)]);
 
         await Assert.That(generatorDiagnostics.Single().Id).IsEqualTo("AVROGEN003");
-        await Assert.That(generatorDiagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Contains("must be \"raw\" or \"native\"");
+        await Assert.That(generatorDiagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Contains("must be \"raw\", \"native\" or \"extended\"");
         await Assert.That(sources).IsEmpty();
     }
 }

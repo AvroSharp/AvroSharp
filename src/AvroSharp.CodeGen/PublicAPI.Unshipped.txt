@@ -13,3 +13,4 @@ AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.get -> System.Collections
 AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.init -> void
 AvroSharp.CodeGen.CodeGenOptions.Converters.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.CodeGen.CodeGenConverter!>?
 AvroSharp.CodeGen.CodeGenOptions.Converters.init -> void
+AvroSharp.CodeGen.LogicalTypeMapping.Extended = 2 -> AvroSharp.CodeGen.LogicalTypeMapping
