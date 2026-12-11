@@ -1,1 +1,2 @@
 #nullable enable
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.CheckTypeOverride(AvroSharp.Schemas.AvroSchema! schema, string! expectedCanonicalForm, System.Type! type) -> void

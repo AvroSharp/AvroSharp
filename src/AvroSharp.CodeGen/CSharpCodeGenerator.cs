@@ -58,10 +58,13 @@ public static class CSharpCodeGenerator
         ArgumentNullException.ThrowIfNull(schemas);
         options ??= CodeGenOptions.Default;
         var named = new SortedDictionary<string, NamedSchema>(StringComparer.Ordinal);
+        var overrides = options.TypeOverrides ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        var overridden = new SortedDictionary<string, RecordSchema>(StringComparer.Ordinal);
         foreach (var schema in schemas)
         {
-            Collect(schema, named);
+            Collect(schema, named, overrides, overridden);
         }
+
 
         var optionsOf = named.Values.ToDictionary(schema => schema.FullName, schema => typeOptions?.Invoke(schema) ?? options, StringComparer.Ordinal);
         foreach (var each in optionsOf.Values.Prepend(options).Distinct())
@@ -69,8 +72,15 @@ public static class CSharpCodeGenerator
             Validate(each, options);
         }
 
-        CheckAccessibility(named.Values, schema => optionsOf[schema.FullName].Accessibility, nameof(typeOptions));
+        CheckOverridesFound(overrides, named, overridden);
+
+        CheckAccessibility(named.Values, schema => optionsOf.TryGetValue(schema.FullName, out var own) ? own.Accessibility : CodeGenAccessibility.Public, nameof(typeOptions));
         var names = new CSharpNames(options) { DefaultNamespace = schema => optionsOf.TryGetValue(schema.FullName, out var own) ? own.Namespace : null };
+        foreach (var record in overridden.Values)
+        {
+            names.SetOverride(record.FullName, CSharpTypeName(overrides[record.FullName]), "global::" + TypeOverrideSupport.HostName(record));
+        }
+
         var mappers = new Dictionary<CodeGenOptions, TypeMapper>();
         TypeMapper TypesOf(CodeGenOptions each) => mappers.TryGetValue(each, out var mapper) ? mapper : mappers[each] = new TypeMapper(names, each);
 
@@ -88,6 +98,8 @@ public static class CSharpCodeGenerator
             var own = optionsOf[schema.FullName];
             return new GeneratedSource(schema.FullName + ".g.cs", Emit(schema, names, TypesOf(own), version, own.ApacheCompatible, notes), notes) { Namespace = names.Namespace(schema) };
         }).ToList();
+        var overrideTypes = new TypeMapper(names, options);
+        sources.AddRange(overridden.Values.Select(record => TypeOverrideSupport.Emit(record, names, overrideTypes, Tool, version)));
         if (optionsOf.Values.Any(each => each.ApacheCompatible))
         {
             sources.Add(new GeneratedSource(ApacheSupport.HintName, ApacheSupport.Source(version, options.NullableAnnotations)) { Namespace = ApacheSupport.Namespace });
@@ -137,12 +149,14 @@ public static class CSharpCodeGenerator
         }
 
         ValidateNamespaceMapping(each);
+        ValidateTypeOverrides(each);
         ValidateDefaultNamespace(each);
         ValidateLanguage(each);
         if (each.LanguageVersion != project.LanguageVersion || each.NullableAnnotations != project.NullableAnnotations
-            || each.TargetHasDateOnly != project.TargetHasDateOnly || !SameMap(each.NamespaceMap, project.NamespaceMap))
+            || each.TargetHasDateOnly != project.TargetHasDateOnly || !SameMap(each.NamespaceMap, project.NamespaceMap)
+            || !SameMap(each.TypeOverrides, project.TypeOverrides))
         {
-            throw new ArgumentException("A type's options differ from the project's in LanguageVersion, NullableAnnotations, TargetHasDateOnly or NamespaceMap, which are the project's.", nameof(project));
+            throw new ArgumentException("A type's options differ from the project's in LanguageVersion, NullableAnnotations, TargetHasDateOnly, NamespaceMap or TypeOverrides, which are the project's.", nameof(project));
         }
     }
 
@@ -381,6 +395,62 @@ public static class CSharpCodeGenerator
         }
     }
 
+    private static void ValidateTypeOverrides(CodeGenOptions options)
+    {
+        if (options.TypeOverrides is not { Count: > 0 } overrides)
+        {
+            return;
+        }
+
+        if (options.ApacheCompatible)
+        {
+            throw new ArgumentException("Type overrides cannot be combined with the Apache.Avro compatibility mode: Apache.Avro creates the records it reads from the schema's full name.", nameof(options));
+        }
+
+        foreach (var pair in overrides)
+        {
+            if (pair.Key.Length == 0 || !AvroNames.IsValidNamespace(pair.Key.AsSpan()))
+            {
+                throw new ArgumentException($"The type override '{pair.Key}' does not name an Avro type: a full name, such as com.example.Address.", nameof(options));
+            }
+
+            if (!IsCSharpTypeName(pair.Value))
+            {
+                throw new ArgumentException($"The type override of '{pair.Key}' is '{pair.Value}', which is not a C# type's full name, such as Shared.Contracts.Address: identifiers separated by dots, optionally after global::.", nameof(options));
+            }
+        }
+    }
+
+    // A namespace-qualified C# type name, with or without global::, and no generic arguments or nesting syntax.
+    internal static bool IsCSharpTypeName(string value)
+    {
+        var name = CSharpTypeName(value);
+        return name.Length > 0 && name.Split('.').All(part => part.Length > 0 && (part[0] == '_' || char.IsLetter(part[0])) && part.All(c => c == '_' || char.IsLetterOrDigit(c)));
+    }
+
+    // The C# full name an override gives, without global::.
+    private static string CSharpTypeName(string value)
+    {
+        var name = value.Trim();
+        return name.StartsWith("global::", StringComparison.Ordinal) ? name["global::".Length..] : name;
+    }
+
+    // Every override names a record of the schemas.
+    private static void CheckOverridesFound(IReadOnlyDictionary<string, string> overrides, SortedDictionary<string, NamedSchema> named, SortedDictionary<string, RecordSchema> overridden)
+    {
+        foreach (var key in overrides.Keys.OrderBy(key => key, StringComparer.Ordinal))
+        {
+            if (overridden.ContainsKey(key))
+            {
+                continue;
+            }
+
+            throw new InvalidOperationException(named.TryGetValue(key, out var other)
+                ? $"The type override of '{key}' names {(other is EnumSchema ? "an enum" : "a fixed type")}; only records can be overridden."
+                : $"The type override of '{key}' names no type of the schemas.");
+        }
+    }
+
     private static void ValidateNamespaceMapping(CodeGenOptions options)
     {
         if (options.NamespaceMap is not { Count: > 0 } mapping)
@@ -422,17 +492,21 @@ public static class CSharpCodeGenerator
         return metadata < 0 ? version : version[..metadata];
     }
 
-    private static void Collect(AvroSchema schema, SortedDictionary<string, NamedSchema> named)
+    // The named types to generate. An overridden record is set aside, and the types only it uses are not collected.
+    private static void Collect(AvroSchema schema, SortedDictionary<string, NamedSchema> named, IReadOnlyDictionary<string, string> overrides, SortedDictionary<string, RecordSchema> overridden)
     {
         switch (schema)
         {
-            case NamedSchema namedSchema when named.ContainsKey(namedSchema.FullName):
+            case NamedSchema namedSchema when named.ContainsKey(namedSchema.FullName) || overridden.ContainsKey(namedSchema.FullName):
                 return;
+            case RecordSchema record when overrides.ContainsKey(record.FullName):
+                overridden.Add(record.FullName, record);
+                break;
             case RecordSchema record:
                 named.Add(record.FullName, record);
                 foreach (var field in record.Fields)
                 {
-                    Collect(field.Schema, named);
+                    Collect(field.Schema, named, overrides, overridden);
                 }
 
                 break;
@@ -440,15 +514,15 @@ public static class CSharpCodeGenerator
                 named.Add(namedSchema.FullName, namedSchema);
                 break;
             case ArraySchema array:
-                Collect(array.Items, named);
+                Collect(array.Items, named, overrides, overridden);
                 break;
             case MapSchema map:
-                Collect(map.Values, named);
+                Collect(map.Values, named, overrides, overridden);
                 break;
             case UnionSchema union:
                 foreach (var branch in union.Branches)
                 {
-                    Collect(branch, named);
+                    Collect(branch, named, overrides, overridden);
                 }
 
                 break;
@@ -1497,7 +1571,7 @@ public static class CSharpCodeGenerator
 
     // A long string as concatenated literals of LiteralWidth characters (the compiler joins them, still a constant),
     // one per line.
-    private static void SplitLiteral(CodeWriter w, string text)
+    internal static void SplitLiteral(CodeWriter w, string text)
     {
         var parts = new List<string>();
         for (var start = 0; start < text.Length;)

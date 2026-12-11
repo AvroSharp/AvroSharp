@@ -376,4 +376,35 @@ public class GenCommandTests
         await Assert.That(apache.ExitCode).IsEqualTo(2);
         await Assert.That(apache.Error).Contains("cannot be combined with --apache-compatible");
     }
+
+    /// <summary>--type-override (#18): the record isn't generated, nor the types only it uses, and code calls the existing type.</summary>
+    [Test]
+    public async Task Gen_TypeOverride()
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("order.avsc", """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"to","type":{"type":"record","name":"Address","fields":[{"name":"kind","type":{"type":"enum","name":"Kind","symbols":["HOME"]}}]}}]}""");
+
+        var result = ToolRunner.Run("gen", schema, "-o", tool.PathOf("out"), "--type-override", "shop.Address=Shared.Address");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(Files(tool.PathOf("out"))).IsEquivalentTo(new[] { "AvroSharp/Generated/TypeOverrides/shop/Address.g.cs", "shop/Order.g.cs" }, CollectionOrdering.Any);
+        await Assert.That(File.ReadAllText(tool.PathOf("out/shop/Order.g.cs"))).Contains("public global::Shared.Address To { get; set; }");
+    }
+
+    [Test]
+    [Arguments(new[] { "--type-override", "shop.Address" }, "--type-override 'shop.Address' is not avro.full.Name=CSharp.Type", 2)]
+    [Arguments(new[] { "--type-override", "shop.Address=List<int>" }, "is not avro.full.Name=CSharp.Type", 2)]
+    [Arguments(new[] { "--type-override", "shop.Address=A", "--type-override", "shop.Address=B" }, "overrides 'shop.Address' more than once", 2)]
+    [Arguments(new[] { "--type-override", "shop.Address=A", "--apache-compatible" }, "--type-override cannot be combined with --apache-compatible", 2)]
+    [Arguments(new[] { "--type-override", "shop.Missing=A" }, "names no type of the schemas", 1)]
+    public async Task Gen_TypeOverride_Errors(string[] options, string message, int exitCode)
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("order.avsc", """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"to","type":{"type":"record","name":"Address","fields":[]}}]}""");
+
+        var result = ToolRunner.Run(["gen", schema, "-o", tool.PathOf("out"), .. options]);
+
+        await Assert.That(result.ExitCode).IsEqualTo(exitCode);
+        await Assert.That(result.Error).Contains(message);
+    }
 }

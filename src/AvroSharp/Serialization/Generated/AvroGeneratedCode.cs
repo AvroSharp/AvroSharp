@@ -142,6 +142,27 @@ public static partial class AvroGeneratedCode
     public static AvroException WriteTooDeep() =>
         new($"Records are nested more than {MaxDepth} levels deep; a record may contain itself.");
 
+    /// <summary>
+    /// Checks that a C# type used for a record in place of a generated one (a type override) has that record's schema:
+    /// the same Parsing Canonical Form. Generated code calls it once, before it first reads or writes the type.
+    /// </summary>
+    /// <param name="schema">The type's schema.</param>
+    /// <param name="expectedCanonicalForm">The Parsing Canonical Form of the record in the schema files.</param>
+    /// <param name="type">The type, for the message.</param>
+    /// <exception cref="AvroSchemaException">The schemas differ.</exception>
+    public static void CheckTypeOverride(AvroSchema schema, string expectedCanonicalForm, Type type)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(expectedCanonicalForm);
+        ArgumentNullException.ThrowIfNull(type);
+        if (!string.Equals(schema.CanonicalForm, expectedCanonicalForm, StringComparison.Ordinal))
+        {
+            throw new AvroSchemaException(
+                $"The type {type} is used in place of a type generated from the schema files (a type override), but its schema differs from theirs: " +
+                $"its Parsing Canonical Form is {schema.CanonicalForm}, and the schema files' is {expectedCanonicalForm}.");
+        }
+    }
+
     /// <summary>Creates the error for records nested deeper than <see cref="MaxDepth"/> while reading.</summary>
     public static AvroDataException ReadTooDeep() =>
         new($"Records are nested more than {MaxDepth} levels deep.");

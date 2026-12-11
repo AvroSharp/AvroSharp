@@ -1,0 +1,4 @@
+{"type":"record","name":"Address","namespace":"consumer.shared","fields":[
+  {"name":"street","type":"string"},
+  {"name":"kind","type":{"type":"enum","name":"AddressKind","symbols":["HOME","WORK"]}}
+]}

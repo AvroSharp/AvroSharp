@@ -107,7 +107,7 @@ public class GetPutTests
     [Test]
     public async Task EveryGeneratedRecord_ImplementsTheInterface()
     {
-        var records = new List<object> { new shop.Order(), new shop.Line(), new graph.Node(), new graph.Empty(), new crm.Customer(), new Generated.Default.Unnamespaced() };
+        var records = new List<object> { new shop.Order(), new shop.Line(), new graph.Node(), new graph.Empty(), new crm.Customer(), new global::Generated.Default.Unnamespaced() };
 
         foreach (var record in records)
         {

@@ -1,0 +1,6 @@
+{"type":"record","name":"Shipment","namespace":"consumer","fields":[
+  {"name":"id","type":"long"},
+  {"name":"to","type":"consumer.shared.Address"},
+  {"name":"stops","type":{"type":"array","items":"consumer.shared.Address"}},
+  {"name":"returnTo","type":["null","consumer.shared.Address"],"default":null}
+]}

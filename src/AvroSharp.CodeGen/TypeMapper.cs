@@ -56,7 +56,7 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options)
     public string? Serializer(AvroSchema schema) => schema switch
     {
         _ when Logical(schema) is not null => null,
-        RecordSchema record => names.TypeName(record) + ".ValueSerializer",
+        RecordSchema record => names.SerializerHost(record) + ".ValueSerializer",
         PrimitiveSchema => schema.Type switch
         {
             AvroSchemaType.Boolean => Support + "AvroBooleanSerializer",

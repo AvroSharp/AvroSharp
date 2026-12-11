@@ -83,9 +83,9 @@ internal static class GeneratorHarness
     /// compiler receives them through CompilerVisibleItemMetadata.
     /// </summary>
     public static (ImmutableArray<GeneratedSourceResult> Sources, ImmutableArray<Diagnostic> GeneratorDiagnostics, ImmutableArray<Diagnostic> CompileDiagnostics)
-        RunWithProperties(IEnumerable<(string Path, string Text)> files, IReadOnlyDictionary<string, string> msbuildProperties, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> fileMetadata, string[]? preprocessorSymbols = null)
+        RunWithProperties(IEnumerable<(string Path, string Text)> files, IReadOnlyDictionary<string, string> msbuildProperties, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> fileMetadata, string[]? preprocessorSymbols = null, string[]? extraSources = null)
     {
-        var compilation = CreateCompilation(true, false, LanguageVersion.Latest, preprocessorSymbols ?? [], "internal static class Placeholder { }");
+        var compilation = CreateCompilation(true, false, LanguageVersion.Latest, preprocessorSymbols ?? [], [.. extraSources ?? [], "internal static class Placeholder { }"]);
         var properties = msbuildProperties.ToDictionary(p => "build_property." + p.Key, p => p.Value, StringComparer.Ordinal);
         var metadata = fileMetadata.ToDictionary(
             f => f.Key,
