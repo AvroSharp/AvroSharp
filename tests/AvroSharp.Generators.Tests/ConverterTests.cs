@@ -150,6 +150,19 @@ public class ConverterTests
     }
 
     [Test]
+    public async Task ARegisteredLogicalType_GetsItsConverter_Too()
+    {
+        // Parsed with the runtime's registration (AvroSchemaParseOptions.LogicalTypes), "iso-country" is the schema's
+        // LogicalType rather than a property; the converter is chosen by its name either way.
+        var options = new AvroSchemaParseOptions { LogicalTypes = [AvroLogicalType.Create("iso-country", AvroSchemaType.String)] };
+
+        var code = CSharpCodeGenerator.Generate([AvroSchema.Parse(Schema, options)], new CodeGenOptions { LogicalTypeConverters = Mapping() }).Single().Text;
+
+        await Assert.That(code).Contains("public global::Acme.Country Origin { get; set; }");
+        await Assert.That(code).Contains("public string Plain { get; set; }");
+    }
+
+    [Test]
     public async Task AConverterFromAnotherType_IsAnError()
     {
         var mapping = Mapping();

@@ -43,6 +43,12 @@ public enum AvroLogicalTypeKind
 
     /// <summary><c>duration</c> on <c>fixed</c> of size 12: months, days and milliseconds.</summary>
     Duration,
+
+    /// <summary>
+    /// A logical type of your own, which a parser knows from <see cref="AvroSchemaParseOptions.LogicalTypes"/>
+    /// (<see cref="AvroLogicalType.Create(string, AvroSchemaType[])"/>). Its values are those of the underlying type.
+    /// </summary>
+    Custom,
 }
 
 /// <summary>
@@ -118,6 +124,61 @@ public abstract class AvroLogicalType
     /// <inheritdoc />
     public override string ToString() => Name;
 
+    /// <summary>
+    /// Creates a logical type of your own (<see cref="AvroLogicalTypeKind.Custom"/>), for
+    /// <see cref="AvroSchemaParseOptions.LogicalTypes"/>: a parser with it sets <see cref="AvroSchema.LogicalType"/> on
+    /// the schemas that have its name, and ignores it, as the specification says, on any other type than those given.
+    /// Values keep their underlying type: the generic model, the encodings and schema resolution are unchanged.
+    /// </summary>
+    /// <param name="name">The name, as <c>"logicalType"</c> gives it, such as <c>iso-country</c>. Not one of the specification's.</param>
+    /// <param name="validFor">
+    /// The underlying types it is valid for: <see cref="AvroSchemaType.Boolean"/>, <see cref="AvroSchemaType.Int"/>,
+    /// <see cref="AvroSchemaType.Long"/>, <see cref="AvroSchemaType.Float"/>, <see cref="AvroSchemaType.Double"/>,
+    /// <see cref="AvroSchemaType.Bytes"/>, <see cref="AvroSchemaType.String"/> or <see cref="AvroSchemaType.Fixed"/>
+    /// (of any size). At least one.
+    /// </param>
+    /// <returns>The logical type.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="name"/> is empty or one of the specification's, or <paramref name="validFor"/> is empty or has
+    /// another type.
+    /// </exception>
+    public static AvroLogicalType Create(string name, params AvroSchemaType[] validFor)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(validFor);
+        if (string.Equals(name, "decimal", StringComparison.Ordinal) || FromName(name) is not null)
+        {
+            throw new ArgumentException($"'{name}' is a logical type of the Avro specification, which the parser knows already.", nameof(name));
+        }
+
+        if (validFor.Length == 0)
+        {
+            throw new ArgumentException("A logical type needs at least one underlying type it is valid for.", nameof(validFor));
+        }
+
+        foreach (var type in validFor)
+        {
+            if (type is not (AvroSchemaType.Boolean or AvroSchemaType.Int or AvroSchemaType.Long or AvroSchemaType.Float or AvroSchemaType.Double
+                or AvroSchemaType.Bytes or AvroSchemaType.String or AvroSchemaType.Fixed))
+            {
+                throw new ArgumentException($"A logical type annotates a primitive type other than null, or a fixed type, not {type}.", nameof(validFor));
+            }
+        }
+
+        return new CustomLogicalType(name, [.. validFor]);
+    }
+
+    /// <summary>Gets whether the logical type is valid for a schema of this type and, for a fixed, size.</summary>
+    internal virtual bool IsValidFor(AvroSchemaType type, int fixedSize) => Kind switch
+    {
+        AvroLogicalTypeKind.BigDecimal => type == AvroSchemaType.Bytes,
+        AvroLogicalTypeKind.Uuid => type == AvroSchemaType.String || (type == AvroSchemaType.Fixed && fixedSize == 16),
+        AvroLogicalTypeKind.Date or AvroLogicalTypeKind.TimeMillis => type == AvroSchemaType.Int,
+        AvroLogicalTypeKind.Duration => type == AvroSchemaType.Fixed && fixedSize == 12,
+        AvroLogicalTypeKind.Decimal => type is AvroSchemaType.Bytes or AvroSchemaType.Fixed,
+        _ => type == AvroSchemaType.Long,
+    };
+
     internal static AvroLogicalType? FromName(string name) => name switch
     {
         "big-decimal" => BigDecimal,
@@ -134,6 +195,13 @@ public abstract class AvroLogicalType
         "duration" => Duration,
         _ => null,
     };
+
+    private sealed class CustomLogicalType(string name, AvroSchemaType[] validFor) : AvroLogicalType(AvroLogicalTypeKind.Custom, name)
+    {
+        public override bool IsValidFor(AvroSchema schema) => Array.IndexOf(validFor, schema.Type) >= 0;
+
+        internal override bool IsValidFor(AvroSchemaType type, int fixedSize) => Array.IndexOf(validFor, type) >= 0;
+    }
 
     private sealed class SimpleLogicalType(AvroLogicalTypeKind kind, string name) : AvroLogicalType(kind, name)
     {
