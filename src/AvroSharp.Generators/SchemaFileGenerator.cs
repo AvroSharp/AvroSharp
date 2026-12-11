@@ -81,11 +81,17 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         var language = context.ParseOptionsProvider.Select(static (options, _) =>
             options is CSharpParseOptions csharp ? MajorVersion(csharp.LanguageVersion.MapSpecifiedToEffectiveVersion()) : 7);
 
-        var results = files.Combine(properties).Combine(target).Combine(language)
+        // The converters' types, from the compilation: reduced to names, so a change elsewhere in the code doesn't
+        // generate again.
+        var converters = properties.Combine(context.CompilationProvider)
+            .Select(static (input, _) => ConverterResolver.Resolve(input.Left.ConverterEntries, input.Right));
+
+        var results = files.Combine(properties).Combine(target).Combine(language).Combine(converters)
             .Select(static (input, cancellationToken) => Generate(
-                input.Left.Left.Left,
-                input.Left.Right.HasApache,
-                ProjectOptions(input.Left.Left.Right, input.Left.Right.HasDateOnly, input.Left.Right.HasApache, input.Right),
+                input.Left.Left.Left.Left,
+                input.Left.Left.Right.HasApache,
+                ProjectOptions(input.Left.Left.Left.Right, input.Left.Left.Right.HasDateOnly, input.Left.Left.Right.HasApache, input.Left.Right, input.Right),
+                input.Right.Errors,
                 cancellationToken))
             .WithTrackingName("Generate");
 
@@ -94,6 +100,12 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
             !input.Right.HasApache && (input.Left.Left.Apache || input.Left.Right.Any(file => file.Settings.Apache == true)));
 
         context.RegisterSourceOutput(results.Combine(hasRuntime).Combine(apacheMissing), static (output, input) => AddOutput(output, input.Left.Left, input.Left.Right, input.Right));
+        ReportSettingWarnings(context, properties, files);
+    }
+
+    // Settings the generator doesn't recognize, the project's and the files'.
+    private static void ReportSettingWarnings(IncrementalGeneratorInitializationContext context, IncrementalValueProvider<ProjectSettings> properties, IncrementalValueProvider<ImmutableArray<SchemaFile>> files)
+    {
         context.RegisterSourceOutput(properties, static (output, settings) =>
         {
             foreach (var warning in settings.Warnings)
@@ -111,11 +123,12 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
     }
 
     // The options of the project's types: its MSBuild properties, its C# version and what its target framework has.
-    private static CodeGenOptions ProjectOptions(ProjectSettings settings, bool hasDateOnly, bool hasApache, int language) => new()
+    private static CodeGenOptions ProjectOptions(ProjectSettings settings, bool hasDateOnly, bool hasApache, int language, ConverterResolver converters) => new()
     {
         Namespace = settings.Namespace,
         NamespaceMap = settings.NamespaceMap,
         TypeOverrides = settings.TypeOverrides,
+        LogicalTypeConverters = converters.Options,
         LogicalTypes = settings.Raw ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
         TargetHasDateOnly = hasDateOnly,
         ApacheCompatible = settings.Apache && hasApache,
@@ -173,7 +186,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
     /// <summary>Parses every file together (see <see cref="SchemaFileSet"/>), then generates code for all of them.</summary>
     private static int MajorVersion(LanguageVersion version) => version < LanguageVersion.CSharp7_2 ? 0 : (int)version / 100;
 
-    private static GenerationResult Generate(ImmutableArray<SchemaFile> files, bool hasApache, CodeGenOptions options, CancellationToken cancellationToken)
+    private static GenerationResult Generate(ImmutableArray<SchemaFile> files, bool hasApache, CodeGenOptions options, EquatableArray<string> converterErrors, CancellationToken cancellationToken)
     {
         if (options.LanguageVersion == 0)
         {
@@ -185,6 +198,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         var parsed = set.Schemas;
         var definedIn = set.DefinedIn;
         var diagnostics = set.Errors.Keys.OrderBy(path => path, StringComparer.Ordinal).Select(path => DiagnosticInfo.InvalidSchema(path, set)).ToList();
+        diagnostics.AddRange(converterErrors.Select(error => new DiagnosticInfo(s_generationFailed.Id, error, null, 0, 0)));
         IReadOnlyList<GeneratedSource> sources = [];
         try
         {

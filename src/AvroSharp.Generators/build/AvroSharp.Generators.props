@@ -7,6 +7,7 @@
     <CompilerVisibleProperty Include="_AvroSharpNamespaceMap" />
     <!-- AvroSharpTypeOverrides, passed on as AvroSharpNamespaceMap is. -->
     <CompilerVisibleProperty Include="_AvroSharpTypeOverrides" />
+    <CompilerVisibleProperty Include="_AvroSharpLogicalTypeConverters" />
     <CompilerVisibleProperty Include="AvroSharpLogicalTypes" />
     <CompilerVisibleProperty Include="AvroSharpApacheCompatible" />
     <CompilerVisibleProperty Include="AvroSharpPropertyNames" />

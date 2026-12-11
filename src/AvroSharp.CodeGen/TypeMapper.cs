@@ -348,9 +348,12 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options)
 
     /// <summary>
     /// Gets the initializer that keeps a non-nullable property valid before it is set, or <see langword="null"/>
-    /// when the type's default value is already valid (every logical-type mapping is a value type).
+    /// when the type's default value is already valid. Built-in logical-type mappings are value types; a converter's
+    /// reference type starts as <c>null!</c>, like a record, until the constructor or a reader sets it.
     /// </summary>
-    public string? Initializer(AvroSchema schema) => Logical(schema) is not null ? null : schema switch
+    public string? Initializer(AvroSchema schema) => Logical(schema) is { } logical
+        ? (logical.IsValueType ? null : "null" + NullForgiving)
+        : schema switch
     {
         ArraySchema array => ArrayLiteral(array, []),
         MapSchema => $"new {TypeOf(schema)}()",

@@ -1,2 +1,7 @@
 #nullable enable
 static AvroSharp.Serialization.Generated.AvroGeneratedCode.CheckTypeOverride(AvroSharp.Schemas.AvroSchema! schema, string! expectedCanonicalForm, System.Type! type) -> void
+AvroSharp.Serialization.IAvroConverter<TValue, TAvro>
+AvroSharp.Serialization.IAvroConverter<TValue, TAvro>.FromAvro(TAvro value) -> TValue
+AvroSharp.Serialization.IAvroConverter<TValue, TAvro>.ToAvro(TValue value) -> TAvro
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.FromAvro<TConverter, TValue, TAvro>(TAvro value) -> TValue
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.ToAvro<TConverter, TValue, TAvro>(TValue value) -> TAvro

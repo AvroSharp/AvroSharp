@@ -1,0 +1,6 @@
+{"type":"record","name":"Parcel","namespace":"consumer","fields":[
+  {"name":"origin","type":{"type":"string","logicalType":"iso-country"}},
+  {"name":"via","type":{"type":"array","items":{"type":"string","logicalType":"iso-country"}}},
+  {"name":"returnTo","type":["null",{"type":"string","logicalType":"iso-country"}],"default":null},
+  {"name":"home","type":{"type":"string","logicalType":"iso-country"},"default":"CA"}
+]}

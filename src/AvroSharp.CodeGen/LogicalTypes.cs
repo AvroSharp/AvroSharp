@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using AvroSharp.Schemas;
@@ -16,6 +17,22 @@ internal sealed record LogicalValue(string Type, Func<string, string> Write, str
 internal static class LogicalTypes
 {
     private const string Values = "global::AvroSharp.Serialization.AvroLogicalValues";
+    private const string Support = "global::AvroSharp.Serialization.Generated.AvroGeneratedCode";
+
+    // The logical types of the specification. A schema keeps any other "logicalType" in its properties, which is how a
+    // converter finds a logical type of your own; one of these that isn't valid for its schema is ignored, as the
+    // specification says, so it gets no converter either.
+    private static readonly HashSet<string> s_specified = new(StringComparer.Ordinal)
+    {
+        "decimal", "big-decimal", "uuid", "date", "time-millis", "time-micros", "timestamp-millis", "timestamp-micros",
+        "timestamp-nanos", "local-timestamp-millis", "local-timestamp-micros", "local-timestamp-nanos", "duration",
+    };
+
+    // C#'s keywords for types, which a converter's types may be written as.
+    private static readonly HashSet<string> s_keywordTypes = new(StringComparer.Ordinal)
+    {
+        "bool", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal", "char", "string", "object",
+    };
 
     // System.Decimal holds 28-29 significant digits; larger precisions keep their bytes.
     private const int MaxDecimalPrecision = 28;
@@ -55,6 +72,116 @@ internal static class LogicalTypes
             return new("byte[]", e => $"global::AvroSharp.Serialization.Generated.AvroGeneratedCode.WriteFixedBytes(ref writer, {e}, {size}, {field});", $"global::AvroSharp.Serialization.Generated.AvroGeneratedCode.ReadFixedBytes(ref reader, {size})", IsValueType: false);
         }
 
+        if (Converted(schema, options) is { } converted)
+        {
+            return converted;
+        }
+
+        return BuiltIn(schema, options);
+    }
+
+    /// <summary>
+    /// Gets the name of a schema's logical type: one the runtime knows and found valid, or one of your own, which the
+    /// schema keeps among its properties. <see langword="null"/> when it has none.
+    /// </summary>
+    public static string? LogicalTypeName(AvroSchema schema)
+    {
+        if (schema.LogicalType is { } logical)
+        {
+            return logical.Name;
+        }
+
+        return schema.Properties.TryGetValue("logicalType", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+            && value.GetString() is { } name && !s_specified.Contains(name)
+            ? name
+            : null;
+    }
+
+    // A value through a converter of its logical type (CodeGenOptions.LogicalTypeConverters), around the value the
+    // generated code would otherwise read and write.
+    private static LogicalValue? Converted(AvroSchema schema, CodeGenOptions options)
+    {
+        if (options.LogicalTypeConverters is not { Count: > 0 } converters || LogicalTypeName(schema) is not { } name
+            || !converters.TryGetValue(name, out var converter) || MappingOf(schema) == LogicalTypeMapping.Raw)
+        {
+            return null;
+        }
+
+        var raw = Underlying(schema) ?? throw new InvalidOperationException(
+            $"The logical type '{name}' is on {KindOf(schema)}, which a converter can't convert: converters are for primitive, bytes and fixed values.");
+        var builtIn = BuiltIn(schema, options);
+        LogicalValue inner;
+        if (converter.AvroType is not { } avroType)
+        {
+            inner = builtIn ?? raw;
+        }
+        else if (builtIn is not null && string.Equals(QualifiedType(avroType), builtIn.Type, StringComparison.Ordinal))
+        {
+            inner = builtIn;
+        }
+        else if (string.Equals(QualifiedType(avroType), raw.Type, StringComparison.Ordinal))
+        {
+            inner = raw;
+        }
+        else
+        {
+            var expected = builtIn is null ? raw.Type : builtIn.Type + " or " + raw.Type;
+            throw new InvalidOperationException(
+                $"The converter {converter.Converter} for the logical type '{name}' converts from {avroType}, but the generated code holds these values as {expected}.");
+        }
+
+        var arguments = $"<{QualifiedType(converter.Converter)}, {QualifiedType(converter.ValueType)}, {inner.Type}>";
+        return new(
+            QualifiedType(converter.ValueType),
+            e => inner.Write($"{Support}.ToAvro{arguments}({e})"),
+            $"{Support}.FromAvro{arguments}({inner.Read})",
+            converter.ValueTypeIsStruct);
+    }
+
+    private static string KindOf(AvroSchema schema) => schema switch
+    {
+        RecordSchema => "a record",
+        EnumSchema => "an enum",
+        ArraySchema => "an array",
+        MapSchema => "a map",
+        UnionSchema => "a union",
+        _ => "null",
+    };
+
+    /// <summary>A C# type as generated code writes it: a keyword or a <c>byte[]</c> as is, any other name after <c>global::</c>.</summary>
+    internal static string QualifiedType(string type)
+    {
+        var name = type.Trim();
+        var element = name.EndsWith("[]", StringComparison.Ordinal) ? name[..^2] : name;
+        return name.StartsWith("global::", StringComparison.Ordinal) || s_keywordTypes.Contains(element) ? name : "global::" + name;
+    }
+
+    // The value as its underlying Avro type, which a converter may take instead of the built-in mapping.
+    private static LogicalValue? Underlying(AvroSchema schema)
+    {
+        if (schema is FixedSchema fixedSchema)
+        {
+            var size = fixedSchema.Size.ToString(CultureInfo.InvariantCulture);
+            var name = CSharpNames.Literal(fixedSchema.FullName);
+            return new("byte[]", e => $"{Support}.WriteFixedBytes(ref writer, {e}, {size}, {name});", $"{Support}.ReadFixedBytes(ref reader, {size})", IsValueType: false);
+        }
+
+        return schema.Type switch
+        {
+            AvroSchemaType.Boolean => new("bool", e => $"writer.WriteBoolean({e});", "reader.ReadBoolean()"),
+            AvroSchemaType.Int => new("int", e => $"writer.WriteInt({e});", "reader.ReadInt()"),
+            AvroSchemaType.Long => new("long", e => $"writer.WriteLong({e});", "reader.ReadLong()"),
+            AvroSchemaType.Float => new("float", e => $"writer.WriteFloat({e});", "reader.ReadFloat()"),
+            AvroSchemaType.Double => new("double", e => $"writer.WriteDouble({e});", "reader.ReadDouble()"),
+            AvroSchemaType.String => new("string", e => $"writer.WriteString({e});", "reader.ReadString()", IsValueType: false),
+            AvroSchemaType.Bytes => new("byte[]", e => $"writer.WriteBytes({e});", "reader.ReadBytes()", IsValueType: false),
+            _ => null,
+        };
+    }
+
+    // The mapping of a logical type the runtime knows, under the options, or null for its underlying type.
+    private static LogicalValue? BuiltIn(AvroSchema schema, CodeGenOptions options)
+    {
         if (schema.LogicalType is not { } logical)
         {
             return null;

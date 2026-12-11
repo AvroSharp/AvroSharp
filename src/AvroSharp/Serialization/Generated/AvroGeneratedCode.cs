@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using AvroSharp.Buffers;
 using AvroSharp.Generic;
 using AvroSharp.IO;
@@ -141,6 +142,26 @@ public static partial class AvroGeneratedCode
     /// <summary>Creates the error for records nested deeper than <see cref="MaxDepth"/> while writing.</summary>
     public static AvroException WriteTooDeep() =>
         new($"Records are nested more than {MaxDepth} levels deep; a record may contain itself.");
+
+    /// <summary>Converts a value to write with a converter (<see cref="IAvroConverter{TValue, TAvro}"/>).</summary>
+    /// <typeparam name="TConverter">The converter.</typeparam>
+    /// <typeparam name="TValue">The property's type.</typeparam>
+    /// <typeparam name="TAvro">The value's type without the converter.</typeparam>
+    /// <param name="value">The value.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static TAvro ToAvro<TConverter, TValue, TAvro>(TValue value)
+        where TConverter : struct, IAvroConverter<TValue, TAvro> =>
+        default(TConverter).ToAvro(value);
+
+    /// <summary>Converts a value read with a converter (<see cref="IAvroConverter{TValue, TAvro}"/>).</summary>
+    /// <typeparam name="TConverter">The converter.</typeparam>
+    /// <typeparam name="TValue">The property's type.</typeparam>
+    /// <typeparam name="TAvro">The value's type without the converter.</typeparam>
+    /// <param name="value">The value read.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static TValue FromAvro<TConverter, TValue, TAvro>(TAvro value)
+        where TConverter : struct, IAvroConverter<TValue, TAvro> =>
+        default(TConverter).FromAvro(value);
 
     /// <summary>
     /// Checks that a C# type used for a record in place of a generated one (a type override) has that record's schema:
