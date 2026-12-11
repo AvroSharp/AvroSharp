@@ -99,6 +99,7 @@ Set these in the project file (or a `Directory.Build.props`). Each one has the s
 | `AvroSharpNamespace` | a C# namespace | The namespace of types that have no Avro namespace (`--namespace`). |
 | `AvroSharpNamespaceMap` | `avro.ns:CSharp.Ns` entries, separated by `;` or `,`, or written one per line | Puts types of an Avro namespace, or of a namespace under it, into another C# namespace, as avrogen's `--namespace` does (`--namespace-map`). The longest matching entry wins. An entry that is not two namespaces around a colon is a warning (AVROGEN006) and is ignored; an Avro namespace mapped twice keeps its first entry. Not with `AvroSharpApacheCompatible`. |
 | `AvroSharpTypeOverrides` | `avro.full.Name=CSharp.Type` entries, separated by `;` or `,`, or written one per line | Uses an existing C# type for a record instead of generating it (`--type-override`). See [existing types for records](#existing-types-for-records-type-overrides). An entry that is not valid is a warning (AVROGEN006) and is ignored; a record overridden twice keeps its first entry. Not with `AvroSharpApacheCompatible`. |
+| `AvroSharpLogicalTypeConverters` | `logical-type=Converter.Name` entries, separated by `;` or `,`, or written one per line | Reads and writes every value of a logical type through a converter of yours (`--logical-type-converter`). See [converters for logical types](#converters-for-logical-types). An entry that is not valid is a warning (AVROGEN006) and is ignored; a logical type given twice keeps its first entry. Not with `AvroSharpApacheCompatible`. |
 | `AvroSharpPropertyNames` | `pascal`, `avro` | `pascal` (the default) converts field names to PascalCase: `customer_name` becomes `CustomerName`, `USER_ID` becomes `UserId`. `avro` keeps the field names as written, as Apache's `avrogen` does, escaping C# keywords (`@class`). |
 | `AvroSharpLogicalTypes` | `native`, `raw` | `native` (the default) maps logical types to .NET types. `raw` keeps logical types as their underlying types (`int`, `long`, `string`, `byte[]`) instead of `DateOnly`, `Guid`, `decimal` and the others. For one schema, set `"avrosharp.logicalType"` on it instead (see below). |
 | `AvroSharpApacheCompatible` | `true`, `false` | `true` turns on the [Apache.Avro compatibility mode](#migrating-from-avrogen-the-apacheavro-compatibility-mode). |
@@ -152,6 +153,41 @@ A record of the schema files can be read and written with a C# type that already
 - **Reading:** the existing type is always read into a new instance, also by `ReadFrom`. Data written with an older schema is resolved to the record's schema in the schema files before the type reads it.
 - **The generated classes:** each override gets an internal class in the namespace `AvroSharp.Generated.TypeOverrides` that reads and writes the type. Code in a namespace that starts with `AvroSharp.` then finds that namespace for a name `Generated`: write `global::Generated...` for a namespace of your own called `Generated`.
 - **Errors:** an override of a name that isn't a record of the schema files (an enum or a fixed type, or a name no file defines) is an error (AVROGEN003). The overrides are the project's: they can't be set per file. Not with `AvroSharpApacheCompatible`, whose readers create records by the schema's full name.
+
+### Converters for logical types
+
+A logical type can be read and written as a C# type of yours, through a converter. It can be a logical type of your own, which otherwise keeps its underlying type, or one of the specification's, whose built-in mapping the converter replaces.
+
+```json
+{"name": "origin", "type": {"type": "string", "logicalType": "iso-country"}}
+```
+
+```csharp
+public readonly struct CountryConverter : IAvroConverter<Country, string>
+{
+    public string ToAvro(Country value) => value.Code;
+
+    public Country FromAvro(string value) => Country.Parse(value);
+}
+```
+
+```xml
+<PropertyGroup>
+  <AvroSharpLogicalTypeConverters>iso-country=Acme.CountryConverter</AvroSharpLogicalTypeConverters>
+</PropertyGroup>
+```
+
+- **What is generated:** every value of the logical type has the converter's type, in fields, arrays, maps and unions with `null`: `public global::Acme.Country Origin { get; set; }`, `public global::Acme.Country? Via { get; set; }`. A schema that also has `"avrosharp.logicalType": "raw"` keeps its underlying type.
+- **The converter:** a `struct` that implements [`IAvroConverter<TValue, TAvro>`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.IAvroConverter-2.html) once. Generated code calls it on `default(TConverter)`, which the JIT inlines, so there's no allocation and no interface call. Keep any state it needs in statics.
+- **`TAvro`:** the type the value would have without the converter. That is the logical type's built-in .NET type, such as `decimal` for `decimal` or `DateTimeOffset` for `timestamp-micros`, or else its underlying type (`int`, `long`, `float`, `double`, `bool`, `string`, or `byte[]` for `bytes` and `fixed`). Either works for one of the specification's logical types: `IAvroConverter<TimeSpan, long>` on `timestamp-micros` takes the raw microseconds.
+- **Values:** nulls never reach a converter: the `null` branch of a union is read and written as null. A field's default goes through `FromAvro`, as data does. An exception from the converter is not caught.
+- **Errors (AVROGEN003):**
+  - The converter isn't in the project or its references.
+  - The converter isn't a struct, or doesn't implement `IAvroConverter<,>` exactly once.
+  - Its `TAvro` is neither of the types above.
+  - The logical type is on a record, enum, array, map or union.
+
+  One of the specification's logical types that isn't valid for its schema, such as `date` on a `string`, is ignored as the specification says, so it gets no converter either. The converters are the project's: they can't be set per file. Not with `AvroSharpApacheCompatible`.
 
 The C# version and the target framework come from the project: with C# 7.3 (netstandard2.0 and .NET Framework projects) the code has no nullable annotations, and on targets without `DateOnly`/`TimeOnly` it uses `DateTime` and `TimeSpan`. The generated code needs C# 7.2 or later: with C# 7.0 or 7.1 the generator reports AVROGEN003 and generates nothing.
 
@@ -278,7 +314,7 @@ Inside the type, `AvroTypeInfo` names the generated static property, so the non-
 | AVROGEN003 | Error | Code generation failed, for example for a union of two branches with the same C# type, or because the project uses C# 7.0 or 7.1. |
 | AVROGEN004 | Error | `AvroSharpApacheCompatible` is set, but the project does not reference Apache.Avro. |
 | AVROGEN005 | Info | A property or type was renamed to avoid a clash with another member or a C# rule (for example `user_id` and `userId` in one record). |
-| AVROGEN006 | Warning | An `AvroSharp…` MSBuild property has a value the generator doesn't recognize, for example `AvroSharpLogicalTypes` set to `rwa`. The message names the property and the value used instead. Also reported for an `AvroSharpNamespaceMap` or `AvroSharpTypeOverrides` entry that is not valid or repeats a name. |
+| AVROGEN006 | Warning | An `AvroSharp…` MSBuild property has a value the generator doesn't recognize, for example `AvroSharpLogicalTypes` set to `rwa`. The message names the property and the value used instead. Also reported for an `AvroSharpNamespaceMap`, `AvroSharpTypeOverrides` or `AvroSharpLogicalTypeConverters` entry that is not valid or repeats a name. |
 
 The `[AvroSerializable]` generator reports these at the code. On an error, the type gets no generated code:
 

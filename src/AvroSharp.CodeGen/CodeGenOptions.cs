@@ -107,6 +107,16 @@ public sealed class CodeGenOptions
     public IReadOnlyDictionary<string, string>? TypeOverrides { get; init; }
 
     /// <summary>
+    /// Gets converters for logical types, by the logical type's name: every value whose schema has that
+    /// <c>logicalType</c>, in fields, arrays, maps and unions, becomes the converter's type. The name may be one the
+    /// specification defines, which replaces its built-in mapping, or one of your own (<c>iso-country</c>), which
+    /// otherwise keeps its underlying type. A schema with <c>"avrosharp.logicalType": "raw"</c> keeps its underlying
+    /// type. The converters are the project's. Not supported with <see cref="ApacheCompatible"/>. Defaults to
+    /// <see langword="null"/>: no converters.
+    /// </summary>
+    public IReadOnlyDictionary<string, CodeGenConverter>? LogicalTypeConverters { get; init; }
+
+    /// <summary>
     /// Gets the full names of the <c>fixed</c> types that are <c>byte[]</c> members of C# types the user declared (the
     /// attribute-driven generator's <c>[AvroFixed]</c>), rather than generated wrapper types.
     /// </summary>

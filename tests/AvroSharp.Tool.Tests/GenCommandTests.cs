@@ -407,4 +407,40 @@ public class GenCommandTests
         await Assert.That(result.ExitCode).IsEqualTo(exitCode);
         await Assert.That(result.Error).Contains(message);
     }
+
+    /// <summary>--logical-type-converter (#268): values of a logical type through a converter.</summary>
+    [Test]
+    public async Task Gen_LogicalTypeConverter()
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("s.avsc", """{"type":"record","name":"S","namespace":"conv","fields":[{"name":"origin","type":{"type":"string","logicalType":"iso-country"}},{"name":"at","type":["null",{"type":"long","logicalType":"timestamp-micros"}],"default":null}]}""");
+
+        var result = ToolRunner.Run(
+            "gen", schema, "-o", tool.PathOf("out"),
+            "--logical-type-converter", "iso-country=Acme.CountryConverter:Acme.Country",
+            "--logical-type-converter", "timestamp-micros=Acme.MicrosConverter:System.TimeSpan:struct:from=long");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        var code = File.ReadAllText(tool.PathOf("out/conv/S.g.cs"));
+        await Assert.That(code).Contains("public global::Acme.Country Origin { get; set; }");
+        await Assert.That(code).Contains("public global::System.TimeSpan? At { get; set; }");
+        await Assert.That(code).Contains("FromAvro<global::Acme.MicrosConverter, global::System.TimeSpan, long>(reader.ReadLong())");
+    }
+
+    [Test]
+    [Arguments(new[] { "--logical-type-converter", "iso-country=Acme.CountryConverter" }, "is not logical-type=Converter:ValueType", 2)]
+    [Arguments(new[] { "--logical-type-converter", "iso-country=Acme.C:Acme.Country:class" }, "is not logical-type=Converter:ValueType", 2)]
+    [Arguments(new[] { "--logical-type-converter", "x=A:B", "--logical-type-converter", "x=C:D" }, "more than one converter for 'x'", 2)]
+    [Arguments(new[] { "--logical-type-converter", "x=A:B", "--apache-compatible" }, "--logical-type-converter cannot be combined with --apache-compatible", 2)]
+    [Arguments(new[] { "--logical-type-converter", "iso-country=A:B:from=double" }, "converts from double", 1)]
+    public async Task Gen_LogicalTypeConverter_Errors(string[] options, string message, int exitCode)
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("s.avsc", """{"type":"record","name":"S","namespace":"conv","fields":[{"name":"origin","type":{"type":"string","logicalType":"iso-country"}}]}""");
+
+        var result = ToolRunner.Run(["gen", schema, "-o", tool.PathOf("out"), .. options]);
+
+        await Assert.That(result.ExitCode).IsEqualTo(exitCode);
+        await Assert.That(result.Error).Contains(message);
+    }
 }

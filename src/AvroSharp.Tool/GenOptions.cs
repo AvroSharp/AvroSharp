@@ -33,6 +33,12 @@ internal sealed class GenOptions
         Arity = ArgumentArity.OneOrMore,
     };
 
+    private readonly Option<string[]> _converters = new("--logical-type-converter")
+    {
+        Description = "logical-type=Converter:ValueType[:struct][:from=Type]: generate every value of a logical type as ValueType, through Converter, a struct implementing IAvroConverter<ValueType, Type>. Add :struct when ValueType is a value type. Type defaults to the logical type's built-in .NET type, or its underlying type; from= picks the underlying one, such as from=long. Repeat the option for several. Not with --apache-compatible.",
+        Arity = ArgumentArity.OneOrMore,
+    };
+
     private readonly Option<string> _logicalTypes = new("--logical-types")
     {
         Description = "native: .NET types for logical types (DateOnly, DateTimeOffset, Guid, decimal...). raw: their underlying Avro types.",
@@ -113,7 +119,7 @@ internal sealed class GenOptions
 
     public void AddTo(Command command)
     {
-        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
+        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
         {
             command.Options.Add(option);
         }
@@ -146,6 +152,11 @@ internal sealed class GenOptions
                 result.AddError("--collection-type array or readonlylist cannot be combined with --apache-compatible: Apache.Avro's readers put lists into the fields.");
             }
 
+            if (result.GetValue(_converters) is { Length: > 0 } && result.GetValue(_apache))
+            {
+                result.AddError("--logical-type-converter cannot be combined with --apache-compatible: Apache.Avro's reader sets the properties to its own .NET types.");
+            }
+
             if (result.GetValue(_typeOverrides) is { Length: > 0 } && result.GetValue(_apache))
             {
                 result.AddError("--type-override cannot be combined with --apache-compatible: Apache.Avro creates the records it reads from the schema's full name.");
@@ -161,6 +172,21 @@ internal sealed class GenOptions
     // The checks of options that take avro=csharp or avro:csharp entries, entry by entry.
     private void AddEntryValidators()
     {
+        _converters.Validators.Add(result =>
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var token in result.Tokens)
+            {
+                if (ParseConverter(token.Value) is not { } entry)
+                {
+                    result.AddError($"--logical-type-converter '{token.Value}' is not logical-type=Converter:ValueType[:struct][:from=Type].");
+                }
+                else if (!seen.Add(entry.Name))
+                {
+                    result.AddError($"--logical-type-converter has more than one converter for '{entry.Name}'.");
+                }
+            }
+        });
         _typeOverrides.Validators.Add(result =>
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -200,6 +226,7 @@ internal sealed class GenOptions
         Namespace = result.GetValue(_namespace),
         NamespaceMap = NamespaceMap(result.GetValue(_namespaceMap)),
         TypeOverrides = TypeOverrides(result.GetValue(_typeOverrides)),
+        LogicalTypeConverters = Converters(result.GetValue(_converters)),
         LogicalTypes = string.Equals(result.GetValue(_logicalTypes), Raw, StringComparison.Ordinal) ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
         PropertyNames = result.GetValue(_propertyNames) switch
         {
@@ -238,6 +265,51 @@ internal sealed class GenOptions
 
         return mapping;
     }
+
+    private static Dictionary<string, CodeGenConverter>? Converters(string[]? values) =>
+        values is { Length: > 0 }
+            ? values.Select(ParseConverter).OfType<(string Name, CodeGenConverter Converter)>().ToDictionary(entry => entry.Name, entry => entry.Converter, StringComparer.Ordinal)
+            : null;
+
+    // logical-type=Converter:ValueType[:struct][:from=Type], or null when it isn't one.
+    private static (string Name, CodeGenConverter Converter)? ParseConverter(string value)
+    {
+        var equals = value.IndexOf('=', StringComparison.Ordinal);
+        if (equals <= 0)
+        {
+            return null;
+        }
+
+        var name = value[..equals].Trim();
+        var parts = value[(equals + 1)..].Split(':').Select(part => part.Trim()).ToList();
+        if (name.Length == 0 || name.Any(char.IsWhiteSpace) || parts.Count < 2 || !IsCSharpTypeName(parts[0]) || !IsCSharpTypeName(parts[1]))
+        {
+            return null;
+        }
+
+        var isStruct = false;
+        string? from = null;
+        foreach (var flag in parts.Skip(2))
+        {
+            if (string.Equals(flag, "struct", StringComparison.Ordinal) && !isStruct)
+            {
+                isStruct = true;
+            }
+            else if (flag.StartsWith("from=", StringComparison.Ordinal) && from is null && IsTypeKeywordOrName(flag["from=".Length..]))
+            {
+                from = flag["from=".Length..];
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return (name, new CodeGenConverter(parts[0], parts[1]) { ValueTypeIsStruct = isStruct, AvroType = from });
+    }
+
+    // A C# type for from=: a type name, or byte[].
+    private static bool IsTypeKeywordOrName(string text) => string.Equals(text, "byte[]", StringComparison.Ordinal) || IsCSharpTypeName(text);
 
     private static Dictionary<string, string>? TypeOverrides(string[]? values) =>
         values is { Length: > 0 } ? values.Select(SplitOverride).ToDictionary(entry => entry.Avro, entry => entry.CSharp, StringComparer.Ordinal) : null;

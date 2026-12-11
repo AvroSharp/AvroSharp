@@ -1,3 +1,13 @@
 #nullable enable
 AvroSharp.CodeGen.CodeGenOptions.TypeOverrides.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 AvroSharp.CodeGen.CodeGenOptions.TypeOverrides.init -> void
+AvroSharp.CodeGen.CodeGenConverter
+AvroSharp.CodeGen.CodeGenConverter.AvroType.get -> string?
+AvroSharp.CodeGen.CodeGenConverter.AvroType.init -> void
+AvroSharp.CodeGen.CodeGenConverter.CodeGenConverter(string! converter, string! valueType) -> void
+AvroSharp.CodeGen.CodeGenConverter.Converter.get -> string!
+AvroSharp.CodeGen.CodeGenConverter.ValueType.get -> string!
+AvroSharp.CodeGen.CodeGenConverter.ValueTypeIsStruct.get -> bool
+AvroSharp.CodeGen.CodeGenConverter.ValueTypeIsStruct.init -> void
+AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AvroSharp.CodeGen.CodeGenConverter!>?
+AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.init -> void

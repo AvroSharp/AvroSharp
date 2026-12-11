@@ -12,6 +12,7 @@
     <AvroSharpTypeOverrides>
       consumer.shared.Address=Overrides.Address;
     </AvroSharpTypeOverrides>
+    <AvroSharpLogicalTypeConverters>iso-country=Conversions.CountryConverter</AvroSharpLogicalTypeConverters>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
 

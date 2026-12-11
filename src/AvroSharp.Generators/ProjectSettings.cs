@@ -15,13 +15,14 @@ namespace AvroSharp.Generators;
 /// <c>false</c>), <c>AvroSharpRequiredMembers</c> (<c>true</c> or <c>false</c>), <c>AvroSharpTypeKind</c> (<c>class</c>
 /// or <c>record</c>), <c>AvroSharpAccessibility</c> (<c>public</c> or <c>internal</c>) and <c>AvroSharpSealedTypes</c>
 /// (<c>true</c> or <c>false</c>), and <c>AvroSharpTypeOverrides</c> (<c>--type-override</c>, entries
-/// <c>avro.full.Name=CSharp.Type</c> separated by <c>;</c>). A value that is not recognized is reported (AVROGEN006) and the default is used, instead of a typo
+/// <c>avro.full.Name=CSharp.Type</c> separated by <c>;</c>), and <c>AvroSharpLogicalTypeConverters</c> (entries
+/// <c>logical-type=Converter.Name</c> separated by <c>;</c>). A value that is not recognized is reported (AVROGEN006) and the default is used, instead of a typo
 /// passing silently. The C# version, nullable annotations and <c>DateOnly</c> come from the project.
 /// </summary>
 /// <remarks>Compared by value, so the incremental pipeline reuses its output while the properties are unchanged.</remarks>
 internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 {
-    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, bool raw, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
+    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, EquatableArray<string> converters, bool raw, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
     {
         Collections = collections;
         InternalTypes = internalTypes;
@@ -29,6 +30,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         Namespace = ns;
         NamespaceMapEntries = namespaceMap;
         TypeOverrideEntries = typeOverrides;
+        ConverterEntries = converters;
         Raw = raw;
         Apache = apache;
         PropertyNames = propertyNames;
@@ -44,6 +46,9 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 
     // The valid entries, as avro=csharp, in the order given.
     public EquatableArray<string> TypeOverrideEntries { get; }
+
+    // The valid entries, as logical-type=Converter.Name, in the order given; the compilation resolves them (ConverterResolver).
+    public EquatableArray<string> ConverterEntries { get; }
 
     public bool Raw { get; }
 
@@ -95,7 +100,8 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         var sealedTypes = string.Equals(Choice(options, "AvroSharpSealedTypes", ["true", "false"], "true", warnings), "true", StringComparison.Ordinal);
         var collections = CollectionTypeOf(Choice(options, "AvroSharpCollectionType", ["list", "array", "readonlylist"], "list", warnings)) ?? CodeGenCollectionType.List;
         var overrides = Get(options, "_AvroSharpTypeOverrides") ?? Get(options, "AvroSharpTypeOverrides");
-        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), raw, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
+        var converters = Get(options, "_AvroSharpLogicalTypeConverters") ?? Get(options, "AvroSharpLogicalTypeConverters");
+        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), ConvertersOf(converters, warnings), raw, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
     }
 
     internal static CodeGenCollectionType? CollectionTypeOf(string? value) => value switch
@@ -111,6 +117,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         && string.Equals(Namespace, other.Namespace, StringComparison.Ordinal)
         && NamespaceMapEntries.Equals(other.NamespaceMapEntries)
         && TypeOverrideEntries.Equals(other.TypeOverrideEntries)
+        && ConverterEntries.Equals(other.ConverterEntries)
         && Raw == other.Raw
         && Apache == other.Apache
         && PropertyNames == other.PropertyNames
@@ -201,6 +208,37 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
             else
             {
                 entries.Add(avro + "=" + csharp);
+            }
+        }
+
+        return new EquatableArray<string>(entries);
+    }
+
+    private static EquatableArray<string> ConvertersOf(string? value, List<string> warnings)
+    {
+        var entries = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in (value ?? string.Empty).Split(';', ',').Select(part => part.Trim()).Where(part => part.Length > 0))
+        {
+            var equals = part.IndexOf('=');
+            var name = equals < 0 ? string.Empty : part[..equals].Trim();
+            var converter = equals < 0 ? string.Empty : part[(equals + 1)..].Trim();
+            if (converter.StartsWith("global::", StringComparison.Ordinal))
+            {
+                converter = converter["global::".Length..];
+            }
+
+            if (name.Length == 0 || name.Any(char.IsWhiteSpace) || !CSharpCodeGenerator.IsCSharpTypeName(converter))
+            {
+                warnings.Add($"AvroSharpLogicalTypeConverters has '{part}', which is not logical-type=Converter.Name (a logical type's name, and a converter's full C# name); it is ignored.");
+            }
+            else if (!seen.Add(name))
+            {
+                warnings.Add($"AvroSharpLogicalTypeConverters has more than one converter for '{name}'; the first is used.");
+            }
+            else
+            {
+                entries.Add(name + "=" + converter);
             }
         }
 

@@ -8,9 +8,12 @@
     <_AvroSharpNamespaceMap>$([System.Text.RegularExpressions.Regex]::Replace('$(AvroSharpNamespaceMap)', '[;\r\n]+', ','))</_AvroSharpNamespaceMap>
   </PropertyGroup>
 
-  <!-- AvroSharpTypeOverrides, the same way. -->
+  <!-- AvroSharpTypeOverrides and AvroSharpLogicalTypeConverters, the same way. -->
   <PropertyGroup Condition="'$(AvroSharpTypeOverrides)' != ''">
     <_AvroSharpTypeOverrides>$([System.Text.RegularExpressions.Regex]::Replace('$(AvroSharpTypeOverrides)', '[;\r\n]+', ','))</_AvroSharpTypeOverrides>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AvroSharpLogicalTypeConverters)' != ''">
+    <_AvroSharpLogicalTypeConverters>$([System.Text.RegularExpressions.Regex]::Replace('$(AvroSharpLogicalTypeConverters)', '[;\r\n]+', ','))</_AvroSharpLogicalTypeConverters>
   </PropertyGroup>
 
 </Project>
