@@ -142,6 +142,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         Accessibility = settings.InternalTypes ? CodeGenAccessibility.Internal : CodeGenAccessibility.Public,
         SealedTypes = settings.SealedTypes,
         CollectionType = settings.Collections,
+        UnionTypes = settings.Unions,
     };
 
     /// <summary>Reports the diagnostics and, when the project can compile it, adds the generated code.</summary>

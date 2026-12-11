@@ -106,11 +106,18 @@ internal sealed class GenOptions
         DefaultValueFactory = _ => "list",
     };
 
+    private readonly Option<string> _unionTypes = new("--union-types")
+    {
+        Description = "The C# type of unions with more than one branch besides null: object (default) or struct (a struct generated in the record, with a case per branch). --apache-compatible keeps object.",
+        DefaultValueFactory = _ => "object",
+    };
+
     public GenOptions()
     {
         AddEntryValidators();
         _typeKind.AcceptOnlyFromAmong("class", "record");
         _collectionType.AcceptOnlyFromAmong("list", "array", "readonlylist");
+        _unionTypes.AcceptOnlyFromAmong("object", "struct");
         _accessibility.AcceptOnlyFromAmong("public", "internal");
         _logicalTypes.AcceptOnlyFromAmong(Native, Raw, Extended);
         _propertyNames.AcceptOnlyFromAmong(Pascal, Avro);
@@ -126,7 +133,7 @@ internal sealed class GenOptions
 
     public void AddTo(Command command)
     {
-        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _namedConverters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType })
+        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _namedConverters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType, _unionTypes })
         {
             command.Options.Add(option);
         }
@@ -281,6 +288,7 @@ internal sealed class GenOptions
         TypeKind = string.Equals(result.GetValue(_typeKind), "record", StringComparison.Ordinal) ? CodeGenTypeKind.Record : CodeGenTypeKind.Class,
         Accessibility = string.Equals(result.GetValue(_accessibility), "internal", StringComparison.Ordinal) ? CodeGenAccessibility.Internal : CodeGenAccessibility.Public,
         SealedTypes = !result.GetValue(_unsealed),
+        UnionTypes = string.Equals(result.GetValue(_unionTypes), "struct", StringComparison.Ordinal) ? CodeGenUnionType.Struct : CodeGenUnionType.Object,
         CollectionType = result.GetValue(_collectionType) switch
         {
             "array" => CodeGenCollectionType.Array,

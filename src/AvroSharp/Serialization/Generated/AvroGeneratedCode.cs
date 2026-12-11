@@ -127,6 +127,11 @@ public static partial class AvroGeneratedCode
     public static AvroException UnionValueMismatch(object? value, string field) =>
         new($"Field '{field}': a value of type {value?.GetType().FullName ?? "null"} matches no branch of its union.");
 
+    /// <summary>Creates the error for a union struct with no value (its <see langword="default"/>) and no null branch.</summary>
+    /// <param name="field">The field, as <c>Record.field</c>.</param>
+    public static AvroException UnionValueMissing(string field) =>
+        new($"Field '{field}': its union has no value, and no null branch.");
+
     /// <summary>Creates the error for a <see langword="null"/> in a field whose schema does not allow null.</summary>
     /// <param name="field">The field, as <c>Record.field</c>.</param>
     public static AvroException NullValue(string field) =>

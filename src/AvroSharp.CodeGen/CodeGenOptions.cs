@@ -85,6 +85,12 @@ public sealed class CodeGenOptions
     /// </summary>
     public CodeGenCollectionType CollectionType { get; init; }
 
+    /// <summary>
+    /// Gets the C# type of unions with more than one branch besides <c>null</c>. Defaults to
+    /// <see cref="CodeGenUnionType.Object"/>; the Apache.Avro compatibility mode always uses it. New in 1.3.0.
+    /// </summary>
+    public CodeGenUnionType UnionTypes { get; init; }
+
     /// <summary>Gets the accessibility of generated types. Defaults to <see cref="CodeGenAccessibility.Public"/>.</summary>
     public CodeGenAccessibility Accessibility { get; init; }
 

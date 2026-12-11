@@ -22,9 +22,10 @@ namespace AvroSharp.Generators;
 /// <remarks>Compared by value, so the incremental pipeline reuses its output while the properties are unchanged.</remarks>
 internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 {
-    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, EquatableArray<string> converters, LogicalTypeMapping logicalTypes, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, EquatableArray<string> warnings)
+    private ProjectSettings(string? ns, EquatableArray<string> namespaceMap, EquatableArray<string> typeOverrides, EquatableArray<string> converters, LogicalTypeMapping logicalTypes, bool apache, PropertyNaming? propertyNames, bool requiredMembers, bool recordTypes, bool internalTypes, bool sealedTypes, CodeGenCollectionType collections, CodeGenUnionType unions, EquatableArray<string> warnings)
     {
         Collections = collections;
+        Unions = unions;
         InternalTypes = internalTypes;
         SealedTypes = sealedTypes;
         Namespace = ns;
@@ -66,6 +67,8 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
 
     public CodeGenCollectionType Collections { get; }
 
+    public CodeGenUnionType Unions { get; }
+
     public EquatableArray<string> Warnings { get; }
 
     public IReadOnlyDictionary<string, string>? NamespaceMap =>
@@ -99,10 +102,18 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         var internalTypes = string.Equals(Choice(options, "AvroSharpAccessibility", ["public", "internal"], "public", warnings), "internal", StringComparison.Ordinal);
         var sealedTypes = string.Equals(Choice(options, "AvroSharpSealedTypes", ["true", "false"], "true", warnings), "true", StringComparison.Ordinal);
         var collections = CollectionTypeOf(Choice(options, "AvroSharpCollectionType", ["list", "array", "readonlylist"], "list", warnings)) ?? CodeGenCollectionType.List;
+        var unions = UnionTypeOf(Choice(options, "AvroSharpUnionTypes", ["object", "struct"], "object", warnings)) ?? CodeGenUnionType.Object;
         var overrides = Get(options, "_AvroSharpTypeOverrides") ?? Get(options, "AvroSharpTypeOverrides");
         var converters = Get(options, "_AvroSharpLogicalTypeConverters") ?? Get(options, "AvroSharpLogicalTypeConverters");
-        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), ConvertersOf(converters, warnings), logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
+        return new ProjectSettings(ns, NamespaceMapOf(map, warnings), TypeOverridesOf(overrides, warnings), ConvertersOf(converters, warnings), logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, unions, new EquatableArray<string>(warnings));
     }
+
+    internal static CodeGenUnionType? UnionTypeOf(string? value) => value switch
+    {
+        "object" => CodeGenUnionType.Object,
+        "struct" => CodeGenUnionType.Struct,
+        _ => null,
+    };
 
     internal static CodeGenCollectionType? CollectionTypeOf(string? value) => value switch
     {
@@ -126,6 +137,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         && InternalTypes == other.InternalTypes
         && SealedTypes == other.SealedTypes
         && Collections == other.Collections
+        && Unions == other.Unions
         && Warnings.Equals(other.Warnings);
 
     public override bool Equals(object? obj) => obj is ProjectSettings other && Equals(other);

@@ -87,3 +87,4 @@ static AvroSharp.Serialization.AvroNanoTimestamp.operator >(AvroSharp.Serializat
 static AvroSharp.Serialization.AvroNanoTimestamp.operator >=(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
 AvroSharp.Serialization.AvroDecimal.ToDecimal() -> decimal
 static AvroSharp.Serialization.AvroDecimal.FromDecimal(decimal value) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.UnionValueMissing(string! field) -> AvroSharp.AvroException!

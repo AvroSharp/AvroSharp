@@ -40,6 +40,23 @@ public class PerFileOptionsTests
     }
 
     [Test]
+    public async Task UnionStructs_CanBeOneFilesOwn()
+    {
+        const string Pay = """{"type":"record","name":"Pay","fields":[{"name":"by","type":["null","string","long"]}]}""";
+        const string Refund = """{"type":"record","name":"Refund","fields":[{"name":"by","type":["null","string","long"]},{"name":"of","type":"Pay"}]}""";
+        var (sources, diagnostics, compile) = GeneratorHarness.RunWithProperties(
+            [("pay.avsc", Pay), ("refund.avsc", Refund)],
+            Properties(),
+            Metadata(("pay.avsc", [("AvroSharpUnionTypes", "struct")])),
+            s_net10);
+
+        await Assert.That(diagnostics.Select(d => d.ToString())).IsEmpty();
+        await Assert.That(compile.Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.ToString())).IsEmpty();
+        await Assert.That(Source(sources, "Pay")).Contains("public global::Pay.ByUnion By { get; set; }");
+        await Assert.That(Source(sources, "Refund")).Contains("public object? By { get; set; }");
+    }
+
+    [Test]
     public async Task ExtendedLogicalTypes_CanBeOneFilesOwn()
     {
         const string Span = """{"type":"record","name":"Span","fields":[{"name":"length","type":{"type":"fixed","name":"D12","size":12,"logicalType":"duration"}}]}""";

@@ -107,6 +107,7 @@ Set these in the project file (or a `Directory.Build.props`). Each one has the s
 | `AvroSharpTypeKind` | `class`, `record` | `record` makes records C# `record class`es (`--type-kind`): value equality and `with`, member by member, so lists, dictionaries and byte arrays compare by reference. Needs C# 9. |
 | `AvroSharpAccessibility` | `public`, `internal` | `internal` makes the generated types internal (`--accessibility`), for a library that keeps its Avro types to itself. A public type with a field of an internal type is an error (AVROGEN003) that names both. |
 | `AvroSharpCollectionType` | `list`, `array`, `readonlylist` | The C# type of Avro arrays, nested ones too (`--collection-type`): `List<T>` (the default), `T[]` or `IReadOnlyList<T>`. Readers fill a list and copy it to an array once complete, and only reuse a record's `List<T>` (`ReadFrom`). Writers take a `List<T>` or an array from its memory. Not with `AvroSharpApacheCompatible`, whose readers put lists into the fields. |
+| `AvroSharpUnionTypes` | `object`, `struct` | The C# type of unions with more than one branch besides `null` (`--union-types`): `object?` (the default), or a struct generated in the record, with a case for each branch (see [union structs](#union-structs)). `AvroSharpApacheCompatible` keeps `object?`. |
 | `AvroSharpSealedTypes` | `true`, `false` | `false` leaves records and fixed types unsealed (`--unsealed`), so you can derive from them. Readers still create the generated type, and writers write only its fields. |
 
 ```xml
@@ -117,7 +118,7 @@ Set these in the project file (or a `Directory.Build.props`). Each one has the s
 </PropertyGroup>
 ```
 
-**Per file:** `AvroSharpNamespace`, `AvroSharpLogicalTypes`, `AvroSharpPropertyNames`, `AvroSharpApacheCompatible`, `AvroSharpRequiredMembers`, `AvroSharpTypeKind`, `AvroSharpAccessibility`, `AvroSharpSealedTypes` and `AvroSharpCollectionType` can also be set on schema files, as `AdditionalFiles` metadata. A file's setting overrides the project's for the types that file defines. Types from different files still refer to each other by their own C# names. A value the generator doesn't recognize is a warning (AVROGEN006) that names the file. The namespace map, the C# version and nullable annotations stay the project's.
+**Per file:** `AvroSharpNamespace`, `AvroSharpLogicalTypes`, `AvroSharpPropertyNames`, `AvroSharpApacheCompatible`, `AvroSharpRequiredMembers`, `AvroSharpTypeKind`, `AvroSharpAccessibility`, `AvroSharpSealedTypes`, `AvroSharpCollectionType` and `AvroSharpUnionTypes` can also be set on schema files, as `AdditionalFiles` metadata. A file's setting overrides the project's for the types that file defines. Types from different files still refer to each other by their own C# names. A value the generator doesn't recognize is a warning (AVROGEN006) that names the file. The namespace map, the C# version and nullable annotations stay the project's.
 
 ```xml
 <ItemGroup>
@@ -237,7 +238,7 @@ The C# version and the target framework come from the project: with C# 7.3 (nets
 | `bytes`, `string` | `byte[]`, `string` |
 | `array`, `map` | `List<T>`, `Dictionary<string, T>` |
 | a union of `null` and one type | that type, nullable |
-| other unions | `object?` |
+| other unions | `object?`, or a struct with `AvroSharpUnionTypes=struct` (see [union structs](#union-structs)) |
 | `date` | `DateOnly` (`DateTime` without `DateOnly`) |
 | `time-millis`, `time-micros` | `TimeOnly` (`TimeSpan` without `TimeOnly`) |
 | `timestamp-millis`, `timestamp-micros` | `DateTimeOffset` |
@@ -256,6 +257,31 @@ With `AvroSharpLogicalTypes=extended` (new in 1.3.0), the logical types that .NE
 | `timestamp-nanos`, `local-timestamp-nanos` | `AvroNanoTimestamp`: nanoseconds since the Unix epoch, as a `long`. `FromDateTimeOffset`, `ToDateTimeOffset`, `FromDateTime` and `ToDateTime` convert it; `ToDateTimeOffset` and `ToDateTime` drop the digits below 100 ns, rounding toward the past |
 
 `AvroDecimal` converts from `decimal` implicitly and to `decimal` explicitly; the explicit conversion throws `OverflowException` rather than rounding. Two `AvroDecimal`s are equal when their values are, whatever their scales (`1.0 == 1.00`). `Parse` and `ToString` use the invariant plain notation (`-12.3400`). It has no arithmetic: convert to `decimal`, or use `Unscaled` and `Scale`. The generic model and the JSON encoding keep these values' underlying types, as with `native`; `AvroLogicalValues` converts them: `AvroDecimalFromBytes`, `BytesFromDecimal`, `FixedBytesFromDecimal`, `BigDecimalFromBytes`, `BytesFromBigDecimal`, `DurationFromBytes`, `BytesFromDuration`, and `DecimalFromBytes` for a `decimal`.
+
+### Union structs
+
+A union with more than one branch besides `null` is an `object?` property by default: reading boxes a value type, and a value of a type the union doesn't have only fails when it is written. With `AvroSharpUnionTypes=struct` (new in 1.3.0), the record has a `readonly struct` for each such union instead, which holds a value of one branch without boxing or allocating. A field `payment` of `["null", "Card", "string"]` in the record `Order` becomes:
+
+```csharp
+public Order.PaymentUnion Payment { get; set; }
+
+order.Payment = card;                                   // implicit conversions from each branch's type
+order.Payment = "cash";
+order.Payment = Order.PaymentUnion.Null;                // also default(Order.PaymentUnion)
+
+var text = order.Payment.Match(
+    () => "none",
+    card => "card " + card.Number,
+    cash => cash);
+if (order.Payment.TryGetCard(out var paidBy)) { … }
+```
+
+- **Members:** for each branch, `Is{Case}`, `As{Case}` (it throws `InvalidOperationException` for another branch), `TryGet{Case}`, `From{Case}`, and an implicit conversion from its type (except from an interface, such as `IReadOnlyList<T>`, or a converter's type). Then `Match` and `Switch` with a delegate per branch in schema order, `Index` (the branch's index in the union), `Value` (the value boxed), and equality by branch and value.
+- **Null:** with a `null` branch, `IsNull` and `Null`, and `default` is `null`. Without one, `default` has no value: writing it fails, as writing a record field that was never set does, and `Index` is -1.
+- **Case names:** a named type's C# name (`Card`), a logical type's name (`TimestampMillis`, `Date`), or the Avro type's (`String`, `Long`, `Bytes`, `Array`, `Map`). Two branches with the same name get their full names.
+- **Struct names:** `{Property}Union`, with `Item` for an array's items and `Value` for a map's values (`TagsItemUnion`), and the case's name for a union in another's branch. A name a property already has gets a `_`.
+- **Unchanged:** schema evolution, defaults, the JSON encoding and `Get`/`Put` (which take and give the branch's value) work as with `object?`. Each union has its own struct, even when two fields have equal unions.
+- **Not here:** with `AvroSharpApacheCompatible`, in `[AvroSerializable]` types (whose members keep the types you declare), and for a schema file that is a union itself.
 
 The generator reports a union whose branches map to the same C# type (for example a `uuid` string and a `uuid` fixed, both `Guid`) as an error, and suggests `AvroSharpLogicalTypes=raw`.
 

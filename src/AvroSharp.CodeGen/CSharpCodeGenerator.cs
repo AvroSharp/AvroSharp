@@ -47,8 +47,8 @@ public static class CSharpCodeGenerator
     /// <see cref="CodeGenOptions.Namespace"/>, <see cref="CodeGenOptions.LogicalTypes"/>,
     /// <see cref="CodeGenOptions.ApacheCompatible"/>, <see cref="CodeGenOptions.PropertyNames"/>,
     /// <see cref="CodeGenOptions.RequiredMembers"/>, <see cref="CodeGenOptions.TypeKind"/>,
-    /// <see cref="CodeGenOptions.Accessibility"/>, <see cref="CodeGenOptions.SealedTypes"/> and
-    /// <see cref="CodeGenOptions.CollectionType"/>; the others (<see cref="CodeGenOptions.LanguageVersion"/>,
+    /// <see cref="CodeGenOptions.Accessibility"/>, <see cref="CodeGenOptions.SealedTypes"/>,
+    /// <see cref="CodeGenOptions.CollectionType"/> and <see cref="CodeGenOptions.UnionTypes"/>; the others (<see cref="CodeGenOptions.LanguageVersion"/>,
     /// <see cref="CodeGenOptions.NullableAnnotations"/>, <see cref="CodeGenOptions.TargetHasDateOnly"/> and
     /// <see cref="CodeGenOptions.NamespaceMap"/>) are the project's and must be <paramref name="options"/>'.
     /// </param>
@@ -82,11 +82,13 @@ public static class CSharpCodeGenerator
         }
 
         var mappers = new Dictionary<CodeGenOptions, TypeMapper>();
-        TypeMapper TypesOf(CodeGenOptions each) => mappers.TryGetValue(each, out var mapper) ? mapper : mappers[each] = new TypeMapper(names, each);
+        var unions = new UnionRegistry();
+        TypeMapper TypesOf(CodeGenOptions each) => mappers.TryGetValue(each, out var mapper) ? mapper : mappers[each] = new TypeMapper(names, each, unions: unions);
 
         var version = Version();
         var renamed = AssignTypeNames(named.Values, names, schema => optionsOf[schema.FullName].ApacheCompatible);
         CheckCSharpNames(named.Values, names);
+        RegisterUnions(named.Values, names, schema => TypesOf(optionsOf[schema.FullName]));
         var sources = named.Values.Select(schema =>
         {
             var notes = new List<string>();
@@ -98,7 +100,7 @@ public static class CSharpCodeGenerator
             var own = optionsOf[schema.FullName];
             return new GeneratedSource(schema.FullName + ".g.cs", Emit(schema, names, TypesOf(own), version, own.ApacheCompatible, notes), notes) { Namespace = names.Namespace(schema) };
         }).ToList();
-        var overrideTypes = new TypeMapper(names, options);
+        var overrideTypes = new TypeMapper(names, options, unions: unions);
         sources.AddRange(overridden.Values.Select(record => TypeOverrideSupport.Emit(record, names, overrideTypes, Tool, version)));
         if (optionsOf.Values.Any(each => each.ApacheCompatible))
         {
@@ -106,6 +108,17 @@ public static class CSharpCodeGenerator
         }
 
         return sources;
+    }
+
+    // Every record's union structs are named before any code is generated, which may use them (#14).
+    private static void RegisterUnions(IEnumerable<NamedSchema> schemas, CSharpNames names, Func<NamedSchema, TypeMapper> typesOf)
+    {
+        foreach (var record in schemas.OfType<RecordSchema>())
+        {
+            var types = typesOf(record);
+            var name = names.SimpleName(record);
+            types.RegisterUnions(record, names.TypeName(record), name, PropertyNames(record, name, types.Naming, types.RecordTypes, []));
+        }
     }
 
     // A public record's properties may not have internal types (CS0053): reported here, naming both types.
@@ -204,7 +217,7 @@ public static class CSharpCodeGenerator
             names.SetDeclaredType(declared.AvroFullName, declared.Namespace, declared.Name);
         }
 
-        return (names, new TypeMapper(names, options));
+        return (names, new TypeMapper(names, options, declaredTypes: true));
     }
 
     // The members the generator adds to each kind of type besides the fields' properties: a type may not have one
@@ -651,6 +664,7 @@ public static class CSharpCodeGenerator
     private static void EmitRecord(CodeWriter w, RecordSchema record, string name, CSharpNames names, TypeMapper types, bool apache, List<string> notes, DeclaredRecord? declared)
     {
         var properties = declared is null ? PropertyNames(record, name, types.Naming, types.RecordTypes, notes) : [.. declared.Members];
+        var unions = types.RegisterUnions(record, names.TypeName(record), name, properties);
 
         // Apache's ISpecificRecord has an instance Schema (and avrogen a static _SCHEMA), so AvroSharp's static schema
         // is AvroSharpSchema in that mode, as on fixed types.
@@ -705,6 +719,7 @@ public static class CSharpCodeGenerator
 
         EmitCodec(w, name);
         EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null);
+        UnionStructEmitter.EmitAll(w, unions, types);
         w.Close();
     }
 
@@ -1115,7 +1130,7 @@ public static class CSharpCodeGenerator
         {
             w.Line($"case {Int(i)}:");
             w.Indent();
-            w.Line($"return this.{properties[i]};");
+            w.Line($"return this.{properties[i]}{(types.StructOf(record.Fields[i].Schema) is not null ? ".Value" : string.Empty)};");
             w.Outdent();
         }
 
@@ -1168,6 +1183,12 @@ public static class CSharpCodeGenerator
     private static string PutValue(AvroSchema schema, TypeMapper types, int position, string variable, string schemaProperty, bool apache)
     {
         var nullable = false;
+        if (types.StructOf(schema) is { } unionStruct)
+        {
+            var unionDisplay = unionStruct.Type.ReplaceOrdinal("global::", string.Empty);
+            return $"{unionStruct.Type}.TryFromValue(fieldValue, out var {variable}) ? {variable} : throw {Support}.PutTypeMismatch(fieldValue, {schemaProperty}, {Int(position)}, {CSharpNames.Literal(unionDisplay)})";
+        }
+
         if (schema is UnionSchema union)
         {
             var (nullIndex, others) = TypeMapper.Classify(union);

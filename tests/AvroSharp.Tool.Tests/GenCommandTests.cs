@@ -392,6 +392,23 @@ public class GenCommandTests
         await Assert.That(apache.Error).Contains("cannot be combined with --apache-compatible");
     }
 
+    /// <summary>--union-types struct (#14): a struct in the record for a union with more than one branch besides null.</summary>
+    [Test]
+    public async Task Gen_UnionTypes()
+    {
+        using var tool = new ToolRunner();
+        var schema = tool.Write("pay.avsc", """{"type":"record","name":"Pay","namespace":"shop","fields":[{"name":"by","type":["null","string","long"]}]}""");
+
+        var result = ToolRunner.Run("gen", schema, "-o", tool.PathOf("out"), "--union-types", "struct");
+        var wrong = ToolRunner.Run("gen", schema, "-o", tool.PathOf("wrong"), "--union-types", "class");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        var code = File.ReadAllText(tool.PathOf("out/shop/Pay.g.cs"));
+        await Assert.That(code).Contains("public global::shop.Pay.ByUnion By { get; set; }");
+        await Assert.That(code).Contains("public readonly struct ByUnion ");
+        await Assert.That(wrong.ExitCode).IsEqualTo(2);
+    }
+
     /// <summary>--type-override (#18): the record isn't generated, nor the types only it uses, and code calls the existing type.</summary>
     [Test]
     public async Task Gen_TypeOverride()

@@ -104,6 +104,9 @@ internal static class LogicalTypes
             : null;
     }
 
+    /// <summary>Gets whether a converter, of the schema's own or of its logical type, gives the schema's C# type.</summary>
+    public static bool IsConverted(AvroSchema schema, CodeGenOptions options) => Converted(schema, options) is not null;
+
     // A value through a converter of its logical type (CodeGenOptions.LogicalTypeConverters), around the value the
     // generated code would otherwise read and write.
     private static LogicalValue? Converted(AvroSchema schema, CodeGenOptions options)

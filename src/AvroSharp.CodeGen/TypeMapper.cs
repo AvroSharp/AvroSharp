@@ -9,10 +9,174 @@ namespace AvroSharp.CodeGen;
 /// <remarks>
 /// Logical types map as <see cref="CodeGenOptions.LogicalTypes"/> says (see <see cref="LogicalTypes"/>). A union of
 /// <c>null</c> and one other type maps to that type made nullable; any other union with more than one type maps to
-/// <c>object?</c>.
+/// <c>object?</c>, or to a struct generated in its record (<see cref="CodeGenUnionType.Struct"/>), which
+/// <see cref="RegisterUnions"/> names before the record's code is generated.
 /// </remarks>
-internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options)
+internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null)
 {
+    private readonly UnionRegistry _registry = unions ?? new UnionRegistry();
+    private Dictionary<UnionSchema, UnionStruct> Structs => _registry.Structs;
+
+    /// <summary>
+    /// Gets whether unions with more than one branch besides <c>null</c> become structs: with
+    /// <see cref="CodeGenUnionType.Struct"/>, outside the Apache.Avro compatibility mode and the types of
+    /// <c>[AvroSerializable]</c>, whose members have the types the user declared.
+    /// </summary>
+    public bool StructUnions => !declaredTypes && options.UnionTypes == CodeGenUnionType.Struct && !options.ApacheCompatible;
+
+    /// <summary>Gets the struct of a union, or <see langword="null"/> when it has none.</summary>
+    public UnionStruct? StructOf(AvroSchema schema) => schema is UnionSchema union && Structs.TryGetValue(union, out var found) ? found : null;
+
+    /// <summary>
+    /// Names the structs of a record's unions (<see cref="StructUnions"/>): <c>{Property}Union</c>, with <c>Item</c>
+    /// and <c>Value</c> for arrays and maps, and a case's name for a union in another's branch. Returns them in the
+    /// order to generate them.
+    /// </summary>
+    public IReadOnlyList<UnionStruct> RegisterUnions(RecordSchema record, string recordType, string recordName, IReadOnlyList<string> properties)
+    {
+        if (_registry.ByRecord.TryGetValue(record, out var registered))
+        {
+            return registered;
+        }
+
+        var result = new List<UnionStruct>();
+        _registry.ByRecord[record] = result;
+        if (!StructUnions)
+        {
+            return result;
+        }
+
+        var taken = new HashSet<string>(properties, System.StringComparer.Ordinal) { recordName };
+        for (var i = 0; i < record.Fields.Count; i++)
+        {
+            var field = record.Fields[i];
+            RegisterUnionsIn(field.Schema, CSharpNames.Pascal(field.Name), record.FullName + "." + field.Name, recordType, taken, result);
+        }
+
+        return result;
+    }
+
+    private void RegisterUnionsIn(AvroSchema schema, string prefix, string where, string recordType, HashSet<string> taken, List<UnionStruct> result)
+    {
+        if (Logical(schema) is not null)
+        {
+            return;
+        }
+
+        switch (schema)
+        {
+            case ArraySchema array:
+                RegisterUnionsIn(array.Items, prefix + "Item", where + " items", recordType, taken, result);
+                break;
+            case MapSchema map:
+                RegisterUnionsIn(map.Values, prefix + "Value", where + " values", recordType, taken, result);
+                break;
+            case UnionSchema union when Structs.ContainsKey(union):
+                break;
+            case UnionSchema union:
+                var (nullIndex, others) = Classify(union);
+                if (others.Count < 2)
+                {
+                    foreach (var index in others)
+                    {
+                        RegisterUnionsIn(union.Branches[index], prefix, where, recordType, taken, result);
+                    }
+
+                    break;
+                }
+
+                // A union in a branch is named, and its type known, before this one's cases need its type.
+                var caseNames = CaseNames(union, others);
+                for (var i = 0; i < others.Count; i++)
+                {
+                    RegisterUnionsIn(union.Branches[others[i]], prefix + caseNames[i], where + " " + caseNames[i], recordType, taken, result);
+                }
+
+                var name = Unique(taken, prefix + "Union");
+
+                var cases = others.Select((index, i) =>
+                {
+                    var branch = union.Branches[index];
+                    var type = TypeOf(branch);
+                    var isInterface = type.StartsWith("global::System.Collections.Generic.IReadOnlyList<", System.StringComparison.Ordinal);
+                    return new UnionCase(index, caseNames[i], type, IsValueType(branch), !isInterface && !LogicalTypes.IsConverted(branch, options));
+                }).ToList();
+                var found = new UnionStruct(name, recordType + "." + name, union, where, nullIndex, cases);
+                Structs[union] = found;
+                result.Add(found);
+                break;
+        }
+    }
+
+    // A case's name: a named type's C# name, a logical type's name, or the Avro type's. Names two branches share get
+    // the named types' full names, then an index.
+    private List<string> CaseNames(UnionSchema union, List<int> others)
+    {
+        var result = others.Select(index => CaseName(union.Branches[index], full: false)).ToList();
+        // Match and Switch take a parameter per case, named after it in camelCase, so case alone doesn't tell names apart.
+        var shared = result.GroupBy(name => name, System.StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(System.StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < result.Count; i++)
+        {
+            if (shared.Contains(result[i]))
+            {
+                result[i] = CaseName(union.Branches[others[i]], full: true);
+            }
+
+            // IsNull is the null branch's.
+            if (string.Equals(result[i], "Null", System.StringComparison.OrdinalIgnoreCase))
+            {
+                result[i] = "Null_";
+            }
+        }
+
+        var seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < result.Count; i++)
+        {
+            result[i] = Unique(seen, result[i]);
+        }
+
+        return result;
+    }
+
+    // The name, with as many underscores after it as it takes to be one the set doesn't have yet; added to the set.
+    private static string Unique(HashSet<string> taken, string name)
+    {
+        var underscores = 0;
+        while (taken.Contains(underscores == 0 ? name : name + new string('_', underscores)))
+        {
+            underscores++;
+        }
+
+        var unique = underscores == 0 ? name : name + new string('_', underscores);
+        taken.Add(unique);
+        return unique;
+    }
+
+    private string CaseName(AvroSchema branch, bool full)
+    {
+        if (LogicalTypes.LogicalTypeName(branch) is { } logical && Logical(branch) is not null)
+        {
+            return Identifier(logical);
+        }
+
+        return branch switch
+        {
+            NamedSchema named when full => Identifier(names.TypeName(named).ReplaceOrdinal("global::", string.Empty)),
+            NamedSchema named => names.SimpleName(named).TrimStart('@'),
+            ArraySchema => "Array",
+            MapSchema => "Map",
+            _ => CSharpNames.Pascal(branch.Type.ToString()),
+        };
+    }
+
+    // A name as a PascalCase identifier part: letters, digits and underscores, other characters separating words.
+    private static string Identifier(string name)
+    {
+        var words = new string(name.Select(c => char.IsLetterOrDigit(c) && c < 128 ? c : '_').ToArray());
+        return CSharpNames.Pascal(words);
+    }
+
+
     public const string ListType = "global::System.Collections.Generic.List";
     public const string DictionaryType = "global::System.Collections.Generic.Dictionary";
 
@@ -123,7 +287,17 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options)
             return null;
         }
 
-        return Literal(DefaultBranch(field.Schema, json), json);
+        var branch = DefaultBranch(field.Schema, json);
+        var literal = Literal(branch, json);
+        if (literal is null || StructOf(field.Schema) is not { } union)
+        {
+            return literal;
+        }
+
+        // A union struct's default: the value of its branch.
+        return union.Cases.FirstOrDefault(each => ReferenceEquals(union.Schema.Branches[each.Index], branch)) is { } found
+            ? $"{union.Type}.From{found.Name}({literal})"
+            : null;
     }
 
     // The schema a default is a value of: for a union, its first branch that accepts it, as the readers pick it
@@ -343,7 +517,7 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options)
     /// <summary>Gets whether values of <paramref name="schema"/> are C# value types.</summary>
     public bool IsValueType(AvroSchema schema) =>
         Logical(schema) is { } logical ? logical.IsValueType
-        : schema is EnumSchema
+        : schema is EnumSchema || StructOf(schema) is not null
         || schema.Type is AvroSchemaType.Boolean or AvroSchemaType.Int or AvroSchemaType.Long or AvroSchemaType.Float or AvroSchemaType.Double;
 
     /// <summary>
@@ -483,7 +657,8 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options)
             seen.Add(type, branch);
         }
 
-        return Nullable("object");
+        // The record's options decide, whoever asks: a union struct is registered when its record is.
+        return Structs.TryGetValue(union, out var found) ? found.Type : Nullable("object");
     }
 
     // A named type by its full name, anything else as its JSON (for example {"type":"string","logicalType":"uuid"}).
