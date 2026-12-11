@@ -299,6 +299,7 @@ public class SchemaFileGeneratorTests
     [Arguments(null, "public global::System.DateOnly Day { get; set; }", "public global::System.Guid Id { get; set; }")]
     [Arguments("raw", "public int Day { get; set; }", "Id = \"\";")]
     [Arguments("RAW", "public int Day { get; set; }", "Id = \"\";")]
+    [Arguments("extended", "public global::System.DateOnly Day { get; set; }", "public global::System.Guid Id { get; set; }")]
     public async Task AvroSharpLogicalTypes_SelectsNativeOrRawMapping(string? setting, string day, string id)
     {
         var (sources, _, compileDiagnostics) = GeneratorHarness.Run(

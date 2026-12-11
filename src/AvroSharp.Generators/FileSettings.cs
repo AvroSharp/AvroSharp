@@ -23,13 +23,13 @@ internal sealed class FileSettings : IEquatable<FileSettings>
 {
     private const string Prefix = "build_metadata.AdditionalFiles.";
 
-    private FileSettings(string? ns, bool? raw, bool? apache, PropertyNaming? propertyNames, bool? requiredMembers, bool? recordTypes, bool? internalTypes, bool? sealedTypes, CodeGenCollectionType? collections, EquatableArray<string> warnings)
+    private FileSettings(string? ns, LogicalTypeMapping? logicalTypes, bool? apache, PropertyNaming? propertyNames, bool? requiredMembers, bool? recordTypes, bool? internalTypes, bool? sealedTypes, CodeGenCollectionType? collections, EquatableArray<string> warnings)
     {
         Collections = collections;
         InternalTypes = internalTypes;
         SealedTypes = sealedTypes;
         Namespace = ns;
-        Raw = raw;
+        LogicalTypes = logicalTypes;
         Apache = apache;
         PropertyNames = propertyNames;
         RequiredMembers = requiredMembers;
@@ -41,7 +41,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
 
     public string? Namespace { get; }
 
-    public bool? Raw { get; }
+    public LogicalTypeMapping? LogicalTypes { get; }
 
     public bool? Apache { get; }
 
@@ -60,7 +60,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
     public EquatableArray<string> Warnings { get; }
 
     /// <summary>Whether the file sets anything of its own.</summary>
-    public bool IsEmpty => Namespace is null && Raw is null && Apache is null && PropertyNames is null && RequiredMembers is null && RecordTypes is null
+    public bool IsEmpty => Namespace is null && LogicalTypes is null && Apache is null && PropertyNames is null && RequiredMembers is null && RecordTypes is null
         && InternalTypes is null && SealedTypes is null && Collections is null;
 
     public static FileSettings Read(AnalyzerConfigOptions options, string path)
@@ -77,7 +77,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
             ns = null;
         }
 
-        var raw = Choice("AvroSharpLogicalTypes", ["native", "raw"]) is { } logical ? string.Equals(logical, "raw", StringComparison.Ordinal) : (bool?)null;
+        var logicalTypes = Choice("AvroSharpLogicalTypes", ["native", "raw", "extended"]) is { } logical ? ProjectSettings.Mapping(logical) : (LogicalTypeMapping?)null;
         var apache = Choice("AvroSharpApacheCompatible", ["true", "false"]) is { } a ? string.Equals(a, "true", StringComparison.Ordinal) : (bool?)null;
         PropertyNaming? naming = Choice("AvroSharpPropertyNames", ["pascal", "avro"]) switch
         {
@@ -90,7 +90,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         var internalTypes = Choice("AvroSharpAccessibility", ["public", "internal"]) is { } access ? string.Equals(access, "internal", StringComparison.Ordinal) : (bool?)null;
         var sealedTypes = Choice("AvroSharpSealedTypes", ["true", "false"]) is { } s ? string.Equals(s, "true", StringComparison.Ordinal) : (bool?)null;
         var collections = ProjectSettings.CollectionTypeOf(Choice("AvroSharpCollectionType", ["list", "array", "readonlylist"]));
-        return new FileSettings(ns, raw, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
+        return new FileSettings(ns, logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, new EquatableArray<string>(warnings));
     }
 
     /// <summary>The project's options, with this file's settings in their place.</summary>
@@ -101,7 +101,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         TypeOverrides = project.TypeOverrides,
         LogicalTypeConverters = project.LogicalTypeConverters,
         Converters = project.Converters,
-        LogicalTypes = Raw is { } raw ? (raw ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native) : project.LogicalTypes,
+        LogicalTypes = LogicalTypes ?? project.LogicalTypes,
         TargetHasDateOnly = project.TargetHasDateOnly,
         ApacheCompatible = Apache is { } apache ? apache && hasApache : project.ApacheCompatible,
         NullableAnnotations = project.NullableAnnotations,
@@ -117,7 +117,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
     public bool Equals(FileSettings? other) =>
         other is not null
         && string.Equals(Namespace, other.Namespace, StringComparison.Ordinal)
-        && Raw == other.Raw
+        && LogicalTypes == other.LogicalTypes
         && Apache == other.Apache
         && PropertyNames == other.PropertyNames
         && RequiredMembers == other.RequiredMembers

@@ -12,6 +12,7 @@ namespace AvroSharp.Tool;
 internal sealed class GenOptions
 {
     private const string Native = "native";
+    private const string Extended = "extended";
     private const string Raw = "raw";
     private const string Pascal = "pascal";
     private const string Avro = "avro";
@@ -47,7 +48,7 @@ internal sealed class GenOptions
 
     private readonly Option<string> _logicalTypes = new("--logical-types")
     {
-        Description = "native: .NET types for logical types (DateOnly, DateTimeOffset, Guid, decimal...). raw: their underlying Avro types.",
+        Description = "native: .NET types for logical types (DateOnly, DateTimeOffset, Guid, decimal...). raw: their underlying Avro types. extended: native, and AvroDecimal, AvroDuration and AvroNanoTimestamp for the values .NET types can't hold (decimal above 28 digits, big-decimal, duration, *-nanos).",
         DefaultValueFactory = _ => Native,
     };
 
@@ -111,7 +112,7 @@ internal sealed class GenOptions
         _typeKind.AcceptOnlyFromAmong("class", "record");
         _collectionType.AcceptOnlyFromAmong("list", "array", "readonlylist");
         _accessibility.AcceptOnlyFromAmong("public", "internal");
-        _logicalTypes.AcceptOnlyFromAmong(Native, Raw);
+        _logicalTypes.AcceptOnlyFromAmong(Native, Raw, Extended);
         _propertyNames.AcceptOnlyFromAmong(Pascal, Avro);
         _languageVersion.Validators.Add(result =>
         {
@@ -260,7 +261,12 @@ internal sealed class GenOptions
         TypeOverrides = TypeOverrides(result.GetValue(_typeOverrides)),
         LogicalTypeConverters = Converters(result.GetValue(_converters)),
         Converters = result.GetValue(_namedConverters) is { Length: > 0 } named ? [.. named.Select(ParseSpec).OfType<CodeGenConverter>()] : null,
-        LogicalTypes = string.Equals(result.GetValue(_logicalTypes), Raw, StringComparison.Ordinal) ? LogicalTypeMapping.Raw : LogicalTypeMapping.Native,
+        LogicalTypes = result.GetValue(_logicalTypes) switch
+        {
+            Raw => LogicalTypeMapping.Raw,
+            Extended => LogicalTypeMapping.Extended,
+            _ => LogicalTypeMapping.Native,
+        },
         PropertyNames = result.GetValue(_propertyNames) switch
         {
             Pascal => PropertyNaming.PascalCase,

@@ -16,3 +16,74 @@ AvroSharp.Schemas.AvroLogicalTypeKind.Custom = 13 -> AvroSharp.Schemas.AvroLogic
 AvroSharp.Schemas.AvroSchemaParseOptions.LogicalTypes.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.AvroLogicalType!>?
 AvroSharp.Schemas.AvroSchemaParseOptions.LogicalTypes.init -> void
 static AvroSharp.Schemas.AvroLogicalType.Create(string! name, params AvroSharp.Schemas.AvroSchemaType[]! validFor) -> AvroSharp.Schemas.AvroLogicalType!
+AvroSharp.Serialization.AvroDecimal
+AvroSharp.Serialization.AvroDecimal.AvroDecimal() -> void
+AvroSharp.Serialization.AvroDecimal.AvroDecimal(System.Numerics.BigInteger unscaled, int scale) -> void
+AvroSharp.Serialization.AvroDecimal.CompareTo(AvroSharp.Serialization.AvroDecimal other) -> int
+AvroSharp.Serialization.AvroDecimal.CompareTo(object? obj) -> int
+AvroSharp.Serialization.AvroDecimal.Equals(AvroSharp.Serialization.AvroDecimal other) -> bool
+AvroSharp.Serialization.AvroDecimal.Scale.get -> int
+AvroSharp.Serialization.AvroDecimal.Unscaled.get -> System.Numerics.BigInteger
+AvroSharp.Serialization.AvroDuration
+AvroSharp.Serialization.AvroDuration.AvroDuration() -> void
+AvroSharp.Serialization.AvroDuration.AvroDuration(uint months, uint days, uint milliseconds) -> void
+AvroSharp.Serialization.AvroDuration.Days.get -> uint
+AvroSharp.Serialization.AvroDuration.Equals(AvroSharp.Serialization.AvroDuration other) -> bool
+AvroSharp.Serialization.AvroDuration.Milliseconds.get -> uint
+AvroSharp.Serialization.AvroDuration.Months.get -> uint
+AvroSharp.Serialization.AvroNanoTimestamp
+AvroSharp.Serialization.AvroNanoTimestamp.AvroNanoTimestamp() -> void
+AvroSharp.Serialization.AvroNanoTimestamp.AvroNanoTimestamp(long nanosecondsSinceEpoch) -> void
+AvroSharp.Serialization.AvroNanoTimestamp.CompareTo(AvroSharp.Serialization.AvroNanoTimestamp other) -> int
+AvroSharp.Serialization.AvroNanoTimestamp.CompareTo(object? obj) -> int
+AvroSharp.Serialization.AvroNanoTimestamp.Equals(AvroSharp.Serialization.AvroNanoTimestamp other) -> bool
+AvroSharp.Serialization.AvroNanoTimestamp.NanosecondsSinceEpoch.get -> long
+AvroSharp.Serialization.AvroNanoTimestamp.ToDateTime() -> System.DateTime
+AvroSharp.Serialization.AvroNanoTimestamp.ToDateTimeOffset() -> System.DateTimeOffset
+override AvroSharp.Serialization.AvroDecimal.Equals(object? obj) -> bool
+override AvroSharp.Serialization.AvroDecimal.GetHashCode() -> int
+override AvroSharp.Serialization.AvroDecimal.ToString() -> string!
+override AvroSharp.Serialization.AvroDuration.Equals(object? obj) -> bool
+override AvroSharp.Serialization.AvroDuration.GetHashCode() -> int
+override AvroSharp.Serialization.AvroDuration.ToString() -> string!
+override AvroSharp.Serialization.AvroNanoTimestamp.Equals(object? obj) -> bool
+override AvroSharp.Serialization.AvroNanoTimestamp.GetHashCode() -> int
+override AvroSharp.Serialization.AvroNanoTimestamp.ToString() -> string!
+static AvroSharp.Serialization.AvroDecimal.explicit operator decimal(AvroSharp.Serialization.AvroDecimal value) -> decimal
+static AvroSharp.Serialization.AvroDecimal.implicit operator AvroSharp.Serialization.AvroDecimal(decimal value) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroDecimal.operator !=(AvroSharp.Serialization.AvroDecimal left, AvroSharp.Serialization.AvroDecimal right) -> bool
+static AvroSharp.Serialization.AvroDecimal.operator <(AvroSharp.Serialization.AvroDecimal left, AvroSharp.Serialization.AvroDecimal right) -> bool
+static AvroSharp.Serialization.AvroDecimal.operator <=(AvroSharp.Serialization.AvroDecimal left, AvroSharp.Serialization.AvroDecimal right) -> bool
+static AvroSharp.Serialization.AvroDecimal.operator ==(AvroSharp.Serialization.AvroDecimal left, AvroSharp.Serialization.AvroDecimal right) -> bool
+static AvroSharp.Serialization.AvroDecimal.operator >(AvroSharp.Serialization.AvroDecimal left, AvroSharp.Serialization.AvroDecimal right) -> bool
+static AvroSharp.Serialization.AvroDecimal.operator >=(AvroSharp.Serialization.AvroDecimal left, AvroSharp.Serialization.AvroDecimal right) -> bool
+static AvroSharp.Serialization.AvroDecimal.Parse(string! text) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroDecimal.TryParse(string? text, out AvroSharp.Serialization.AvroDecimal value) -> bool
+static AvroSharp.Serialization.AvroDuration.operator !=(AvroSharp.Serialization.AvroDuration left, AvroSharp.Serialization.AvroDuration right) -> bool
+static AvroSharp.Serialization.AvroDuration.operator ==(AvroSharp.Serialization.AvroDuration left, AvroSharp.Serialization.AvroDuration right) -> bool
+static AvroSharp.Serialization.AvroLogicalValues.AvroDecimalFromBytes(System.ReadOnlySpan<byte> unscaled, int scale) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroLogicalValues.BigDecimalFromBytes(System.ReadOnlySpan<byte> bytes) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroLogicalValues.BytesFromBigDecimal(AvroSharp.Serialization.AvroDecimal value) -> byte[]!
+static AvroSharp.Serialization.AvroLogicalValues.BytesFromDecimal(AvroSharp.Serialization.AvroDecimal value, int scale, int precision) -> byte[]!
+static AvroSharp.Serialization.AvroLogicalValues.BytesFromDuration(AvroSharp.Serialization.AvroDuration value) -> byte[]!
+static AvroSharp.Serialization.AvroLogicalValues.DecimalFromBytes(System.ReadOnlySpan<byte> unscaled, int scale) -> decimal
+static AvroSharp.Serialization.AvroLogicalValues.DurationFromBytes(System.ReadOnlySpan<byte> bytes) -> AvroSharp.Serialization.AvroDuration
+static AvroSharp.Serialization.AvroLogicalValues.FixedBytesFromDecimal(AvroSharp.Serialization.AvroDecimal value, int scale, int precision, int size) -> byte[]!
+static AvroSharp.Serialization.AvroLogicalValues.ReadAvroDecimalBytes(ref AvroSharp.IO.AvroReader reader, int scale) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroLogicalValues.ReadAvroDecimalFixed(ref AvroSharp.IO.AvroReader reader, int scale, int size) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroLogicalValues.ReadBigDecimal(ref AvroSharp.IO.AvroReader reader) -> AvroSharp.Serialization.AvroDecimal
+static AvroSharp.Serialization.AvroLogicalValues.ReadDuration(ref AvroSharp.IO.AvroReader reader) -> AvroSharp.Serialization.AvroDuration
+static AvroSharp.Serialization.AvroLogicalValues.WriteAvroDecimalBytes(ref AvroSharp.IO.AvroWriter writer, AvroSharp.Serialization.AvroDecimal value, int scale, int precision) -> void
+static AvroSharp.Serialization.AvroLogicalValues.WriteAvroDecimalFixed(ref AvroSharp.IO.AvroWriter writer, AvroSharp.Serialization.AvroDecimal value, int scale, int precision, int size) -> void
+static AvroSharp.Serialization.AvroLogicalValues.WriteBigDecimal(ref AvroSharp.IO.AvroWriter writer, AvroSharp.Serialization.AvroDecimal value) -> void
+static AvroSharp.Serialization.AvroLogicalValues.WriteDuration(ref AvroSharp.IO.AvroWriter writer, AvroSharp.Serialization.AvroDuration value) -> void
+static AvroSharp.Serialization.AvroNanoTimestamp.FromDateTime(System.DateTime timestamp) -> AvroSharp.Serialization.AvroNanoTimestamp
+static AvroSharp.Serialization.AvroNanoTimestamp.FromDateTimeOffset(System.DateTimeOffset timestamp) -> AvroSharp.Serialization.AvroNanoTimestamp
+static AvroSharp.Serialization.AvroNanoTimestamp.operator !=(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
+static AvroSharp.Serialization.AvroNanoTimestamp.operator <(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
+static AvroSharp.Serialization.AvroNanoTimestamp.operator <=(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
+static AvroSharp.Serialization.AvroNanoTimestamp.operator ==(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
+static AvroSharp.Serialization.AvroNanoTimestamp.operator >(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
+static AvroSharp.Serialization.AvroNanoTimestamp.operator >=(AvroSharp.Serialization.AvroNanoTimestamp left, AvroSharp.Serialization.AvroNanoTimestamp right) -> bool
+AvroSharp.Serialization.AvroDecimal.ToDecimal() -> decimal
+static AvroSharp.Serialization.AvroDecimal.FromDecimal(decimal value) -> AvroSharp.Serialization.AvroDecimal

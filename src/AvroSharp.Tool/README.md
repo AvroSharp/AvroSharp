@@ -30,7 +30,7 @@ It writes one `.g.cs` file per named type, in folders for its namespace (`Genera
   | `--flat` | All files in the output folder, named by the type's full name, instead of in namespace folders. |
   | `-n`, `--namespace <name>` | The C# namespace for types that have no Avro namespace. |
   | `-m`, `--namespace-map <avro:csharp>` | Another C# namespace for an Avro namespace and the ones under it, as avrogen's `--namespace a:b`. Repeatable; the longest match wins. The schema is unchanged. Not with `--apache-compatible`. |
-  | `--logical-types native\|raw` | .NET types for logical types (default), or their underlying Avro types. |
+  | `--logical-types native\|raw\|extended` | .NET types for logical types (default), their underlying Avro types, or .NET types plus AvroSharp's `AvroDecimal`, `AvroDuration` and `AvroNanoTimestamp` for what .NET's can't hold. |
   | `--property-names pascal\|avro` | PascalCase properties (default), or the Avro field names as avrogen uses them. |
   | `--apache-compatible` | The types also work with Apache.Avro's `SpecificDatumWriter`/`Reader`. |
   | `--no-nullable` | No nullable annotations: C# 7.3, for netstandard2.0 and .NET Framework projects. |

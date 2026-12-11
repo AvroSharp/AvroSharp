@@ -63,7 +63,8 @@ internal static class LogicalTypes
         var text = value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
         return string.Equals(text, "raw", StringComparison.Ordinal) ? LogicalTypeMapping.Raw
             : string.Equals(text, "native", StringComparison.Ordinal) ? LogicalTypeMapping.Native
-            : throw new AvroException($"\"{MappingProperty}\" must be \"raw\" or \"native\", not {value.GetRawText()}.");
+            : string.Equals(text, "extended", StringComparison.Ordinal) ? LogicalTypeMapping.Extended
+            : throw new AvroException($"\"{MappingProperty}\" must be \"raw\", \"native\" or \"extended\", not {value.GetRawText()}.");
     }
 
     /// <summary>Gets the mapping for <paramref name="schema"/>, or <see langword="null"/> when it keeps its underlying type.</summary>
@@ -233,9 +234,15 @@ internal static class LogicalTypes
                 : Apache(schema, logical);
         }
 
-        if ((own ?? options.LogicalTypes) == LogicalTypeMapping.Raw)
+        var mapping = own ?? options.LogicalTypes;
+        if (mapping == LogicalTypeMapping.Raw)
         {
             return null;
+        }
+
+        if (mapping == LogicalTypeMapping.Extended && Extended(schema, logical) is { } extended)
+        {
+            return extended;
         }
 
         var dateOnly = options.TargetHasDateOnly;
@@ -257,6 +264,39 @@ internal static class LogicalTypes
             AvroLogicalTypeKind.Decimal when logical is DecimalLogicalType { Precision: <= MaxDecimalPrecision } dec => Decimal(schema, dec),
             _ => null,
         };
+    }
+
+    // AvroSharp's types for what .NET's can't hold (LogicalTypeMapping.Extended, #166); null for the others, which map
+    // as Native.
+    private static LogicalValue? Extended(AvroSchema schema, AvroLogicalType logical)
+    {
+        const string Types = "global::AvroSharp.Serialization.";
+        const string Nanos = Types + "AvroNanoTimestamp";
+        return logical.Kind switch
+        {
+            AvroLogicalTypeKind.Decimal when logical is DecimalLogicalType { Precision: > MaxDecimalPrecision } dec => AvroDecimal(schema, dec),
+            AvroLogicalTypeKind.BigDecimal =>
+                new(Types + "AvroDecimal", e => $"{Values}.WriteBigDecimal(ref writer, {e});", $"{Values}.ReadBigDecimal(ref reader)"),
+            AvroLogicalTypeKind.Duration =>
+                new(Types + "AvroDuration", e => $"{Values}.WriteDuration(ref writer, {e});", $"{Values}.ReadDuration(ref reader)"),
+            AvroLogicalTypeKind.TimestampNanos or AvroLogicalTypeKind.LocalTimestampNanos =>
+                new(Nanos, e => $"writer.WriteLong({e}.NanosecondsSinceEpoch);", $"new {Nanos}(reader.ReadLong())"),
+            _ => null,
+        };
+    }
+
+    private static LogicalValue AvroDecimal(AvroSchema schema, DecimalLogicalType dec)
+    {
+        const string Type = "global::AvroSharp.Serialization.AvroDecimal";
+        var scale = dec.Scale.ToString(CultureInfo.InvariantCulture);
+        var precision = dec.Precision.ToString(CultureInfo.InvariantCulture);
+        if (schema is FixedSchema fixedSchema)
+        {
+            var size = fixedSchema.Size.ToString(CultureInfo.InvariantCulture);
+            return new(Type, e => $"{Values}.WriteAvroDecimalFixed(ref writer, {e}, {scale}, {precision}, {size});", $"{Values}.ReadAvroDecimalFixed(ref reader, {scale}, {size})");
+        }
+
+        return new(Type, e => $"{Values}.WriteAvroDecimalBytes(ref writer, {e}, {scale}, {precision});", $"{Values}.ReadAvroDecimalBytes(ref reader, {scale})");
     }
 
     /// <summary>

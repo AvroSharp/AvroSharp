@@ -22,7 +22,7 @@ namespace AvroSharp.Serialization;
 /// precision, raises <see cref="AvroException"/> instead of rounding.
 /// </para>
 /// </remarks>
-public static class AvroLogicalValues
+public static partial class AvroLogicalValues
 {
     private const long TicksPerMicrosecond = 10;
     private const long UnixEpochTicks = 621355968000000000; // 1970-01-01T00:00:00Z

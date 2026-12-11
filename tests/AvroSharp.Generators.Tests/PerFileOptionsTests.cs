@@ -40,6 +40,23 @@ public class PerFileOptionsTests
     }
 
     [Test]
+    public async Task ExtendedLogicalTypes_CanBeOneFilesOwn()
+    {
+        const string Span = """{"type":"record","name":"Span","fields":[{"name":"length","type":{"type":"fixed","name":"D12","size":12,"logicalType":"duration"}}]}""";
+        const string Other = """{"type":"record","name":"Other","fields":[{"name":"length","type":{"type":"fixed","name":"E12","size":12,"logicalType":"duration"}}]}""";
+        var (sources, diagnostics, compile) = GeneratorHarness.RunWithProperties(
+            [("span.avsc", Span), ("other.avsc", Other)],
+            Properties(),
+            Metadata(("span.avsc", [("AvroSharpLogicalTypes", "extended")])),
+            s_net10);
+
+        await Assert.That(diagnostics.Select(d => d.ToString())).IsEmpty();
+        await Assert.That(compile.Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.ToString())).IsEmpty();
+        await Assert.That(Source(sources, "Span")).Contains("public global::AvroSharp.Serialization.AvroDuration Length { get; set; }");
+        await Assert.That(Source(sources, "Other")).Contains("public global::E12 Length { get; set; }");
+    }
+
+    [Test]
     public async Task RequiredMembersAndRecords_CanBeOneFilesOwn()
     {
         var (sources, diagnostics, compile) = GeneratorHarness.RunWithProperties(

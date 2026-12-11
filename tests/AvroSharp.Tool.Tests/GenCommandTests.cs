@@ -67,6 +67,21 @@ public class GenCommandTests
         await Assert.That(code).DoesNotContain("??=");
     }
 
+    /// <summary>--logical-types extended maps what .NET's types can't hold to AvroSharp's (#166).</summary>
+    [Test]
+    public async Task Gen_LogicalTypesExtended_UsesAvroSharpsTypes()
+    {
+        using var tool = new ToolRunner();
+        tool.Write("s/wide.avsc", """{"type":"record","name":"Wide","namespace":"ext","fields":[{"name":"amount","type":{"type":"bytes","logicalType":"decimal","precision":38,"scale":2}},{"name":"at","type":{"type":"long","logicalType":"timestamp-nanos"}}]}""");
+
+        var result = ToolRunner.Run("gen", tool.PathOf("s"), "-o", tool.PathOf("out"), "--logical-types", "extended");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        var code = File.ReadAllText(tool.PathOf("out/ext/Wide.g.cs"));
+        await Assert.That(code).Contains("public global::AvroSharp.Serialization.AvroDecimal Amount { get; set; }");
+        await Assert.That(code).Contains("public global::AvroSharp.Serialization.AvroNanoTimestamp At { get; set; }");
+    }
+
     /// <summary>C# 7 has no nullable annotations, so --language-version 7 implies --no-nullable (#134).</summary>
     [Test]
     public async Task Gen_LanguageVersion7_ImpliesNoNullable()
