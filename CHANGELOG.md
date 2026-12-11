@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+- Dependencies: on .NET Standard (so .NET Framework), System.Text.Json moves from 10.0.15 to 10.0.16, which fixes two denial-of-service vulnerabilities (CVE-2026-128145, GHSA-jhxf-6qff-p2jg; CVE-2026-136570, GHSA-mr7c-36pq-2g89). System.Diagnostics.DiagnosticSource, Microsoft.Bcl.AsyncInterfaces, System.Threading.Channels and System.IO.Hashing move to 10.0.16 with it. On .NET 8 and later, System.Text.Json comes with the runtime: install its latest patch.
+
 ## [1.2.0] - 2026-11-30
 
 Fixes for AvroSharp.Confluent with Confluent.SchemaRegistry 2.16.0 and with schema contexts, and smaller additions.
