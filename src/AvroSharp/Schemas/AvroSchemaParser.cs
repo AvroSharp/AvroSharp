@@ -102,12 +102,32 @@ public sealed class AvroSchemaParser
     public AvroSchema Parse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
+        return ParseText(json, this, static (parser, utf8Json) => parser.ParseCore(utf8Json));
+    }
 
+    // The text as UTF-8, in a pooled buffer for the length of the parse.
+    internal static T ParseText<TState, T>(string json, TState state, Func<TState, ReadOnlyMemory<byte>, T> parse)
+    {
         var buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(json.Length));
         try
         {
             var length = Encoding.UTF8.GetBytes(json, 0, json.Length, buffer, 0);
-            return ParseCore(buffer.AsMemory(0, length));
+            return parse(state, buffer.AsMemory(0, length));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    // A copy of the bytes, since the pooled JsonDocument reads from memory, not a span.
+    internal static T ParseBytes<TState, T>(ReadOnlySpan<byte> utf8Json, TState state, Func<TState, ReadOnlyMemory<byte>, T> parse)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(utf8Json.Length);
+        try
+        {
+            utf8Json.CopyTo(buffer);
+            return parse(state, buffer.AsMemory(0, utf8Json.Length));
         }
         finally
         {
@@ -118,34 +138,23 @@ public sealed class AvroSchemaParser
     /// <summary>Parses a schema from UTF-8 encoded JSON.</summary>
     /// <param name="utf8Json">The schema JSON as UTF-8 bytes.</param>
     /// <exception cref="AvroSchemaException">The JSON is malformed or the schema is invalid.</exception>
-    public AvroSchema Parse(ReadOnlySpan<byte> utf8Json)
-    {
-        // The pooled JsonDocument reads from memory, not a span; schemas are small, so the copy is cheap.
-        var buffer = ArrayPool<byte>.Shared.Rent(utf8Json.Length);
-        try
-        {
-            utf8Json.CopyTo(buffer);
-            return ParseCore(buffer.AsMemory(0, utf8Json.Length));
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
+    public AvroSchema Parse(ReadOnlySpan<byte> utf8Json) =>
+        // Schemas are small, so the copy is cheap.
+        ParseBytes(utf8Json, this, static (parser, json) => parser.ParseCore(json));
 
     // Strings that JsonElement can't give as text: invalid UTF-8, and escaped unpaired surrogates, which a custom
     // property or a default would carry into ToJson unread.
-    private static void CheckText(ReadOnlySpan<byte> utf8Json)
+    private static void CheckText(ReadOnlySpan<byte> utf8Json, string what)
     {
         if (!Utf8Validation.IsValid(utf8Json))
         {
-            throw new AvroSchemaException("The schema JSON is not valid UTF-8.", path: null, lineNumber: null, bytePositionInLine: null);
+            throw new AvroSchemaException($"The {what} JSON is not valid UTF-8.", path: null, lineNumber: null, bytePositionInLine: null);
         }
 
         if (Utf8Validation.HasUnpairedSurrogateEscape(utf8Json))
         {
             throw new AvroSchemaException(
-                "The schema JSON escapes an unpaired surrogate (\\uD800 to \\uDFFF without its pair), which is not Unicode text.",
+                $"The {what} JSON escapes an unpaired surrogate (\\uD800 to \\uDFFF without its pair), which is not Unicode text.",
                 path: null,
                 lineNumber: null,
                 bytePositionInLine: null);
@@ -155,16 +164,28 @@ public sealed class AvroSchemaParser
     // PERF (#103): the JSON is parsed into a pooled JsonDocument, which is returned when parsing ends; the defaults
     // and custom properties a schema keeps are cloned out of it. JsonElement.ParseValue, which owns its memory, cost
     // about 2 us more for a small schema, a fixed cost of every parse.
-    private AvroSchema ParseCore(ReadOnlyMemory<byte> utf8Json)
+    private AvroSchema ParseCore(ReadOnlyMemory<byte> utf8Json) =>
+        ParseDocument(utf8Json, Options, _namedSchemas, "schema", static (builder, root) =>
+        {
+            var schema = builder.Read(root);
+            builder.Commit();
+            return schema;
+        });
+
+    /// <summary>
+    /// Parses JSON into a pooled document and reads it with a <see cref="SchemaJsonReader"/>; a schema error gets the
+    /// line and column of its JSON.
+    /// </summary>
+    internal static T ParseDocument<T>(ReadOnlyMemory<byte> utf8Json, AvroSchemaParseOptions options, Dictionary<string, NamedSchema> namedSchemas, string what, Func<SchemaJsonReader, JsonElement, T> read)
     {
         var readerOptions = new JsonReaderOptions
         {
-            CommentHandling = Options.AllowComments ? JsonCommentHandling.Skip : JsonCommentHandling.Disallow,
-            AllowTrailingCommas = Options.AllowComments,
-            MaxDepth = Options.MaxDepth,
+            CommentHandling = options.AllowComments ? JsonCommentHandling.Skip : JsonCommentHandling.Disallow,
+            AllowTrailingCommas = options.AllowComments,
+            MaxDepth = options.MaxDepth,
         };
 
-        CheckText(utf8Json.Span);
+        CheckText(utf8Json.Span, what);
 
 
         JsonDocument document;
@@ -181,7 +202,7 @@ public sealed class AvroSchemaParser
         catch (JsonException ex)
         {
             throw new AvroSchemaException(
-                $"The schema is not valid JSON: {ex.Message}",
+                $"The {what} is not valid JSON: {ex.Message}",
                 path: null,
                 lineNumber: ex.LineNumber + 1,
                 bytePositionInLine: ex.BytePositionInLine + 1,
@@ -190,12 +211,10 @@ public sealed class AvroSchemaParser
 
         using (document)
         {
-            var builder = new SchemaJsonReader(Options, _namedSchemas);
+            var builder = new SchemaJsonReader(options, namedSchemas);
             try
             {
-                var schema = builder.Read(document.RootElement);
-                builder.Commit();
-                return schema;
+                return read(builder, document.RootElement);
             }
             catch (SchemaJsonReader.ParseError error)
             {

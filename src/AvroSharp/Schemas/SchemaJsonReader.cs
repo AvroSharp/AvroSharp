@@ -31,7 +31,34 @@ internal sealed class SchemaJsonReader
     public AvroSchema Read(JsonElement root)
     {
         var schema = ReadSchema(root, enclosingNamespace: null);
+        Finish();
+        return schema;
+    }
 
+    /// <summary>Reads a schema in a namespace, for a protocol's types and messages; <see cref="Finish"/> checks them all.</summary>
+    public AvroSchema ReadIn(JsonElement element, string? enclosingNamespace) => ReadSchema(element, enclosingNamespace);
+
+    /// <summary>Reads a message parameter, which has a field's attributes.</summary>
+    public RecordField ReadParameter(JsonElement element, string? enclosingNamespace) => ReadField(element, enclosingNamespace);
+
+    /// <summary>Finds a named type, by a name relative to a namespace.</summary>
+    public AvroSchema Resolve(string name, string? enclosingNamespace) => ResolveName(name, enclosingNamespace);
+
+    /// <summary>Enters a property of the JSON, for the location of errors.</summary>
+    public void Enter(string property) => Push(property);
+
+    /// <summary>Enters an array item of the JSON, for the location of errors.</summary>
+    public void EnterIndex(int index) => PushIndex(index);
+
+    /// <summary>Leaves what <see cref="Enter"/> or <see cref="EnterIndex"/> entered.</summary>
+    public void Leave() => Pop();
+
+    /// <summary>An error at the current location.</summary>
+    public ParseError Fail(string message, Exception? inner = null) => Error(message, inner);
+
+    /// <summary>Checks what can only be checked once everything is read: repeated definitions and defaults.</summary>
+    public void Finish()
+    {
         // A repeated definition must describe the same type; compared once the whole schema exists.
         foreach (var (definition, existing, path) in _redefinitions)
         {
@@ -58,8 +85,6 @@ internal sealed class SchemaJsonReader
                 }
             }
         }
-
-        return schema;
     }
 
     public void Commit()
