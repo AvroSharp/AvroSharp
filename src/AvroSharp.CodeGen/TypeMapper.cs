@@ -92,11 +92,7 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
                     RegisterUnionsIn(union.Branches[others[i]], prefix + caseNames[i], where + " " + caseNames[i], recordType, taken, result);
                 }
 
-                var name = prefix + "Union";
-                while (!taken.Add(name))
-                {
-                    name += "_";
-                }
+                var name = Unique(taken, prefix + "Union");
 
                 var cases = others.Select((index, i) =>
                 {
@@ -136,13 +132,24 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
         var seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < result.Count; i++)
         {
-            while (!seen.Add(result[i]))
-            {
-                result[i] += "_";
-            }
+            result[i] = Unique(seen, result[i]);
         }
 
         return result;
+    }
+
+    // The name, with as many underscores after it as it takes to be one the set doesn't have yet; added to the set.
+    private static string Unique(HashSet<string> taken, string name)
+    {
+        var underscores = 0;
+        while (taken.Contains(underscores == 0 ? name : name + new string('_', underscores)))
+        {
+            underscores++;
+        }
+
+        var unique = underscores == 0 ? name : name + new string('_', underscores);
+        taken.Add(unique);
+        return unique;
     }
 
     private string CaseName(AvroSchema branch, bool full)
