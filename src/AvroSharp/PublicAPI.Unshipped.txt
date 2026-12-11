@@ -94,3 +94,27 @@ AvroSharp.Serialization.AvroDerivedTypeAttribute.DerivedType.get -> System.Type!
 AvroSharp.Serialization.AvroFlattenAttribute
 AvroSharp.Serialization.AvroFlattenAttribute.AvroFlattenAttribute() -> void
 static AvroSharp.Serialization.Generated.AvroGeneratedCode.FlattenedValueMissing(string! member) -> AvroSharp.AvroException!
+AvroSharp.Schemas.AvroProtocol
+AvroSharp.Schemas.AvroProtocol.AvroProtocol(string! name, string? namespace, string? doc, System.Collections.Generic.IEnumerable<AvroSharp.Schemas.NamedSchema!>! types, System.Collections.Generic.IEnumerable<AvroSharp.Schemas.AvroProtocolMessage!>! messages, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>? properties = null) -> void
+AvroSharp.Schemas.AvroProtocol.Doc.get -> string?
+AvroSharp.Schemas.AvroProtocol.FullName.get -> string!
+AvroSharp.Schemas.AvroProtocol.Messages.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.AvroProtocolMessage!>!
+AvroSharp.Schemas.AvroProtocol.Name.get -> string!
+AvroSharp.Schemas.AvroProtocol.Namespace.get -> string?
+AvroSharp.Schemas.AvroProtocol.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>!
+AvroSharp.Schemas.AvroProtocol.ToJson(bool indented = false) -> string!
+AvroSharp.Schemas.AvroProtocol.TryGetType(string! name, out AvroSharp.Schemas.NamedSchema? schema) -> bool
+AvroSharp.Schemas.AvroProtocol.Types.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.NamedSchema!>!
+AvroSharp.Schemas.AvroProtocolMessage
+AvroSharp.Schemas.AvroProtocolMessage.AvroProtocolMessage(string! name, string? doc, System.Collections.Generic.IEnumerable<AvroSharp.Schemas.RecordField!>! request, AvroSharp.Schemas.AvroSchema! response, System.Collections.Generic.IEnumerable<AvroSharp.Schemas.RecordSchema!>? errors = null, bool oneWay = false, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>? properties = null) -> void
+AvroSharp.Schemas.AvroProtocolMessage.Doc.get -> string?
+AvroSharp.Schemas.AvroProtocolMessage.Errors.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.RecordSchema!>!
+AvroSharp.Schemas.AvroProtocolMessage.Name.get -> string!
+AvroSharp.Schemas.AvroProtocolMessage.OneWay.get -> bool
+AvroSharp.Schemas.AvroProtocolMessage.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>!
+AvroSharp.Schemas.AvroProtocolMessage.Request.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.RecordField!>!
+AvroSharp.Schemas.AvroProtocolMessage.Response.get -> AvroSharp.Schemas.AvroSchema!
+override AvroSharp.Schemas.AvroProtocol.ToString() -> string!
+override AvroSharp.Schemas.AvroProtocolMessage.ToString() -> string!
+static AvroSharp.Schemas.AvroProtocol.Parse(string! json, AvroSharp.Schemas.AvroSchemaParseOptions? options = null) -> AvroSharp.Schemas.AvroProtocol!
+static AvroSharp.Schemas.AvroProtocol.Parse(System.ReadOnlySpan<byte> utf8Json, AvroSharp.Schemas.AvroSchemaParseOptions? options = null) -> AvroSharp.Schemas.AvroProtocol!

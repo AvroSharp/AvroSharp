@@ -14,6 +14,8 @@ internal sealed class SchemaJsonWriter
 {
     private static readonly JsonWriterOptions s_indented = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, SkipValidation = true, Indented = true };
 
+    private static readonly JsonElement s_true = True();
+
     private readonly IJsonOutput _out;
     private readonly HashSet<string> _known = new(System.StringComparer.Ordinal);
 
@@ -43,6 +45,25 @@ internal sealed class SchemaJsonWriter
         using (var writer = new Utf8JsonWriter(buffer, s_indented))
         {
             new SchemaJsonWriter(new Utf8JsonOutput(writer), referenced).WriteSchema(schema, enclosingNamespace: null);
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>Writes a protocol: its types, then its messages, each named type defined once.</summary>
+    public static string ToJson(AvroProtocol protocol, bool indented)
+    {
+        if (!indented)
+        {
+            var compact = new JacksonJsonOutput();
+            new SchemaJsonWriter(compact, referenced: null).WriteProtocol(protocol);
+            return compact.ToString();
+        }
+
+        using var buffer = new Buffers.PooledBufferWriter();
+        using (var writer = new Utf8JsonWriter(buffer, s_indented))
+        {
+            new SchemaJsonWriter(new Utf8JsonOutput(writer), referenced: null).WriteProtocol(protocol);
         }
 
         return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
@@ -101,6 +122,96 @@ internal sealed class SchemaJsonWriter
             default:
                 throw new AvroSchemaException($"Unsupported schema type '{schema.GetType()}'.");
         }
+    }
+
+    private static JsonElement True()
+    {
+        using var document = JsonDocument.Parse("true");
+        return document.RootElement.Clone();
+    }
+
+    // In the order Java's Protocol.toJson writes it.
+    private void WriteProtocol(AvroProtocol protocol)
+    {
+        var ns = protocol.Namespace;
+        _out.StartObject();
+        _out.Name("protocol");
+        _out.String(protocol.Name);
+        if (ns is not null)
+        {
+            _out.Name("namespace");
+            _out.String(ns);
+        }
+
+        if (protocol.Doc is not null)
+        {
+            _out.Name("doc");
+            _out.String(protocol.Doc);
+        }
+
+        WriteProperties(protocol.Properties);
+        _out.Name("types");
+        _out.StartArray();
+        foreach (var type in protocol.Types)
+        {
+            // A type defined inside an earlier one is already written.
+            if (!_known.Contains(type.FullName))
+            {
+                WriteSchema(type, ns);
+            }
+        }
+
+        _out.EndArray();
+        _out.Name("messages");
+        _out.StartObject();
+        foreach (var message in protocol.Messages)
+        {
+            _out.Name(message.Name);
+            WriteMessage(message, ns);
+        }
+
+        _out.EndObject();
+        _out.EndObject();
+    }
+
+    private void WriteMessage(AvroProtocolMessage message, string? ns)
+    {
+        _out.StartObject();
+        if (message.Doc is not null)
+        {
+            _out.Name("doc");
+            _out.String(message.Doc);
+        }
+
+        WriteProperties(message.Properties);
+        _out.Name("request");
+        _out.StartArray();
+        foreach (var parameter in message.Request)
+        {
+            WriteField(parameter, ns);
+        }
+
+        _out.EndArray();
+        _out.Name("response");
+        WriteSchema(message.Response, ns);
+        if (message.OneWay)
+        {
+            _out.Name("one-way");
+            _out.Value(s_true);
+        }
+        else if (message.Errors.Count > 0)
+        {
+            _out.Name("errors");
+            _out.StartArray();
+            foreach (var error in message.Errors)
+            {
+                WriteSchema(error, ns);
+            }
+
+            _out.EndArray();
+        }
+
+        _out.EndObject();
     }
 
     private void WritePrimitive(PrimitiveSchema schema)
