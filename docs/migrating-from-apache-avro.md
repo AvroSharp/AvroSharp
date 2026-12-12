@@ -7,13 +7,13 @@ Every example here is taken from the [Migration sample](../samples/Migration/Pro
 ## The plan
 
 1. **Keep the data as it is.** Nothing about the wire format changes: binary data, container files, single-object messages and schema-registry framing are the same in both libraries. [Bridging through bytes](#bridging-through-bytes) shows how.
-2. **Replace avrogen's classes** with the source generator in the Apache.Avro compatibility mode. Code written for the classes compiles unchanged, and Apache's `SpecificDatumWriter<T>`/`SpecificDatumReader<T>` still accept them. See [generated types](#generated-types).
+2. **Replace avrogen's classes** with the source generator in the Apache.Avro compatibility mode. Code written for the classes compiles unchanged, and Apache's `SpecificDatumWriter<T>`/`SpecificDatumReader<T>` still accept them. See [generated types](#generated-types). [`avrosharp migrate`](cli.md#migrate-from-avrogens-classes-to-the-source-generator) makes the change to a project file and deletes the classes.
 3. **Move call sites** to AvroSharp's APIs, one at a time, using the tables below.
 4. **Turn the compatibility mode off, and drop the Apache.Avro reference**, once nothing calls Apache's API. This is the one step that changes types: see [logical types and names](#logical-types-and-names).
 
 ## Automated fixes
 
-The [AvroSharp.Migration](https://www.nuget.org/packages/AvroSharp.Migration) package does part of step 3. Its analyzers find Apache.Avro calls that have an AvroSharp equivalent, and its code fixes rewrite them:
+For step 2, `avrosharp migrate` ([AvroSharp.Tool](cli.md#migrate-from-avrogens-classes-to-the-source-generator)) edits the project file: it adds the generator, the compatibility mode and the schema files, and deletes avrogen's classes for those schemas. The [AvroSharp.Migration](https://www.nuget.org/packages/AvroSharp.Migration) package does part of step 3. Its analyzers find Apache.Avro calls that have an AvroSharp equivalent, and its code fixes rewrite them:
 
 | Rule | Apache.Avro | AvroSharp |
 |---|---|---|

@@ -76,6 +76,7 @@ internal static class Cli
               avrosharp file tojson events.avro
               avrosharp file recodec events.avro --codec zstandard -o events.zstd.avro
               avrosharp datum tojson message.bin --schema user.avsc --framing confluent
+              avrosharp migrate src/Orders/Orders.csproj --dry-run
             """);
         root.Options.Add(new HelpOption());
         root.Options.Add(new VersionOption());
@@ -85,6 +86,7 @@ internal static class Cli
         root.Subcommands.Add(SchemaCommands.Create(input, output, error));
         root.Subcommands.Add(FileCommands.Create(console));
         root.Subcommands.Add(DatumCommands.Create(console));
+        root.Subcommands.Add(MigrateCommand.Create(output, error));
         return root;
     }
 

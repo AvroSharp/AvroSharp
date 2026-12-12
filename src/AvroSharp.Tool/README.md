@@ -1,6 +1,6 @@
 # AvroSharp.Tool
 
-`avrosharp`, the command-line tool of [AvroSharp](https://github.com/AvroSharp/AvroSharp): C# types and serializers from Apache Avro™ schema files (`.avsc`), IDL files (`.avdl`) and protocol files (`.avpr`), avro-tools' `idl` and `idl2schemata`, the canonical form and fingerprints of schemas, schema compatibility checks, and avro-tools' commands for container files (`file tojson`, `fromjson`, `totext`, `fromtext`, `getschema`, `getmeta`, `count`, `cat`, `concat`, `recodec`, `random`, `repair`) and for single binary-encoded values (`datum tojson` and `fromjson`, avro-tools' `fragtojson` and `jsontofrag`). It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
+`avrosharp`, the command-line tool of [AvroSharp](https://github.com/AvroSharp/AvroSharp): C# types and serializers from Apache Avro™ schema files (`.avsc`), IDL files (`.avdl`) and protocol files (`.avpr`), avro-tools' `idl` and `idl2schemata`, the canonical form and fingerprints of schemas, schema compatibility checks, and avro-tools' commands for container files (`file tojson`, `fromjson`, `totext`, `fromtext`, `getschema`, `getmeta`, `count`, `cat`, `concat`, `recodec`, `random`, `repair`) and for single binary-encoded values (`datum tojson` and `fromjson`, avro-tools' `fragtojson` and `jsontofrag`), and `migrate`, which moves a project from avrogen's classes to the source generator. It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
 
 > **Status:** stable. It follows [semantic versioning](https://semver.org/).
 
@@ -102,6 +102,15 @@ avrosharp datum fromjson user.json --schema user.avsc --framing single-object -o
 ```
 
 `--framing single-object|confluent` reads and writes the header of single-object encoding or of Confluent Schema Registry (with `--schema-id`); `--schema-json` takes the schema inline.
+
+## migrate: from avrogen's classes to the source generator
+
+```shell
+avrosharp migrate src/Orders/Orders.csproj --dry-run
+avrosharp migrate src/Orders/Orders.csproj --schemas ../contracts
+```
+
+It adds the `AvroSharp.Generators` package, `AvroSharpApacheCompatible` and the schema files as `AdditionalFiles` to the project, and deletes the classes avrogen generated for those schemas. Code written for them compiles unchanged. See the [migration guide](https://avrosharp.github.io/AvroSharp/docs/migrating-from-apache-avro.html).
 
 ## Exit codes
 
