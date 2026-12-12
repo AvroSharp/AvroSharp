@@ -21,6 +21,8 @@ For step 2, `avrosharp migrate` ([AvroSharp.Tool](cli.md#migrate-from-avrogens-c
 | AVROMIG002 | `SchemaNormalization.ParsingFingerprint64(schema)` | `schema.Fingerprint64` |
 | AVROMIG003 | `SpecificDatumWriter<T>` + `BinaryEncoder` + `Write`, for a generated `T` | `value.ToAvroBytes()` written to the stream ([generated types](#generated-types)) |
 | AVROMIG004 | `SpecificDatumReader<T>` + `BinaryDecoder` + `Read` of bytes, with `T`'s own schema | `T.FromAvroBytes(bytes)` |
+| AVROMIG005 | `DataFileWriter<T>.OpenWriter` of a generated `T`, with the null or deflate codec | `AvroFileWriter.Create<T>`, and `Append` → `Write` ([container files](#container-files)) |
+| AVROMIG006 | `DataFileReader<T>.OpenReader` of a generated `T` | reported, not rewritten: `AvroFileReader.Open` and `ReadAll()` |
 
 Visual Studio and Rider offer them as lightbulbs, with "fix all in solution". From the command line, run `dotnet format` once per rule, since given several rules it finds the code only once, before the first fix:
 
@@ -30,6 +32,7 @@ dotnet format analyzers --diagnostics AVROMIG001 --severity info
 dotnet format analyzers --diagnostics AVROMIG002 --severity info
 dotnet format analyzers --diagnostics AVROMIG003 --severity info
 dotnet format analyzers --diagnostics AVROMIG004 --severity info
+dotnet format analyzers --diagnostics AVROMIG005 --severity info
 ```
 
 A call in another shape keeps its diagnostic, without a fix, and the sections below cover it. Examples are an encoder kept in a variable, or a reader that resolves another writer schema. The rest of this guide is still needed: the generic model, container files, streams and exceptions need judgment that a fix can't make.

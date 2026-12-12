@@ -15,6 +15,9 @@ internal sealed class ApacheAvroSymbols
         BinaryEncoder = compilation.GetTypeByMetadataName("Avro.IO.BinaryEncoder");
         BinaryDecoder = compilation.GetTypeByMetadataName("Avro.IO.BinaryDecoder");
         MemoryStream = compilation.GetTypeByMetadataName("System.IO.MemoryStream");
+        DataFileWriter = compilation.GetTypeByMetadataName("Avro.File.DataFileWriter`1");
+        DataFileReader = compilation.GetTypeByMetadataName("Avro.File.DataFileReader`1");
+        Codec = compilation.GetTypeByMetadataName("Avro.File.Codec");
         Compilation = compilation;
     }
 
@@ -35,6 +38,12 @@ internal sealed class ApacheAvroSymbols
     public INamedTypeSymbol? BinaryDecoder { get; }
 
     public INamedTypeSymbol? MemoryStream { get; }
+
+    public INamedTypeSymbol? DataFileWriter { get; }
+
+    public INamedTypeSymbol? DataFileReader { get; }
+
+    public INamedTypeSymbol? Codec { get; }
 
     /// <summary>The symbols, or <see langword="null"/> unless the project references both Apache.Avro and AvroSharp.</summary>
     public static ApacheAvroSymbols? Create(Compilation compilation) =>

@@ -25,9 +25,14 @@ internal static class MigrationHarness
     public const string UserJson =
         """{"type":"record","name":"User","namespace":"migration","fields":[{"name":"name","type":"string"},{"name":"age","type":"int"},{"name":"emails","type":{"type":"array","items":"string"}}]}""";
 
-    // The generated type, as the source generator writes it with AvroSharpApacheCompatible.
-    private static readonly Lazy<string> s_user = new(() =>
-        string.Concat(CSharpCodeGenerator.Generate([AvroSchema.Parse(UserJson)], new CodeGenOptions { ApacheCompatible = true }).Select(source => source.Text)));
+    // The generated type, as the source generator writes it with AvroSharpApacheCompatible, by namespace.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> s_users = new(StringComparer.Ordinal);
+
+    /// <summary>The User schema in another namespace.</summary>
+    public static string UserJsonIn(string ns) => UserJson.Replace("\"namespace\":\"migration\"", $"\"namespace\":\"{ns}\"", StringComparison.Ordinal);
+
+    private static string User(string ns) => s_users.GetOrAdd(ns, key =>
+        string.Concat(CSharpCodeGenerator.Generate([AvroSchema.Parse(UserJsonIn(key))], new CodeGenOptions { ApacheCompatible = true }).Select(source => source.Text)));
 
     // What the .NET SDK suppresses by default: assembly unification, here of AvroSharp's System.Text.Json on .NET 8.
     private static readonly Dictionary<string, ReportDiagnostic> s_sdkNoWarn = new(StringComparer.Ordinal)
@@ -44,7 +49,8 @@ internal static class MigrationHarness
     /// <param name="code">The code.</param>
     /// <param name="referenceAvroSharp">Whether the project references AvroSharp and has the generated type.</param>
     /// <param name="program">Whether the project is a program, which may have top-level statements.</param>
-    public static Document Document(string code, bool referenceAvroSharp = true, bool program = false)
+    /// <param name="userNamespace">The namespace of the generated User type.</param>
+    public static Document Document(string code, bool referenceAvroSharp = true, bool program = false, string userNamespace = "migration")
     {
         // The workspace lives as long as the documents of the test.
 #pragma warning disable CA2000
@@ -65,7 +71,7 @@ internal static class MigrationHarness
             metadataReferences: references));
         if (referenceAvroSharp)
         {
-            project = project.AddDocument("User.g.cs", s_user.Value).Project;
+            project = project.AddDocument("User.g.cs", User(userNamespace)).Project;
         }
 
         return project.AddDocument("Code.cs", code);
