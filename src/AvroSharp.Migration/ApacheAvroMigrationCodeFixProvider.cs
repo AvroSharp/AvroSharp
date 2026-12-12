@@ -131,14 +131,18 @@ public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
     private static Rewrite? SpecificWrite(InvocationExpressionSyntax invocation, SemanticModel model, ApacheAvroSymbols symbols, CancellationToken cancellationToken)
     {
         if (invocation.Parent is not ExpressionStatementSyntax { Parent: BlockSyntax or GlobalStatementSyntax } statement
-            || invocation.ArgumentList.Arguments is not [{ Expression: var value }, { Expression: BaseObjectCreationExpressionSyntax encoder }]
-            || encoder.ArgumentList?.Arguments is not [{ Expression: var stream }]
-            || !ApacheAvroSymbols.Is(model.GetTypeInfo(encoder, cancellationToken).Type, symbols.BinaryEncoder))
+            || WriteToEncoder(statement, model, symbols, cancellationToken) is not var (value, stream))
         {
             return null;
         }
 
-        var name = UniqueName(model, statement.SpanStart, "avroBytes");
+        // dotnet format computes every fix of a rule against the original code: each write takes the next free name
+        // after those that the writes before it in its block or file take.
+        var siblings = statement.Parent is GlobalStatementSyntax { Parent: CompilationUnitSyntax unit }
+            ? unit.Members.OfType<GlobalStatementSyntax>().Select(global => global.Statement)
+            : ((BlockSyntax)statement.Parent!).Statements;
+        var before = siblings.TakeWhile(sibling => sibling != statement).Count(sibling => WriteToEncoder(sibling, model, symbols, cancellationToken) is not null);
+        var name = UniqueName(model, statement.SpanStart, "avroBytes", before);
         return (root, _) =>
         {
             var bytes = SyntaxFactory.IdentifierName(name);
@@ -404,15 +408,26 @@ public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
             ? expression.WithoutTrivia()
             : SyntaxFactory.ParenthesizedExpression(expression.WithoutTrivia());
 
-    private static string UniqueName(SemanticModel model, int position, string name)
-    {
-        var candidate = name;
-        for (var n = 2; model.LookupSymbols(position, name: candidate).Length > 0 || Declared(model, position, candidate); n++)
-        {
-            candidate = name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
+    // writer.Write(value, new BinaryEncoder(stream)); as a statement: its value and stream.
+    private static (ExpressionSyntax Value, ExpressionSyntax Stream)? WriteToEncoder(StatementSyntax statement, SemanticModel model, ApacheAvroSymbols symbols, CancellationToken cancellationToken) =>
+        statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Write" } } invocation }
+        && invocation.ArgumentList.Arguments is [{ Expression: var value }, { Expression: BaseObjectCreationExpressionSyntax encoder }]
+        && encoder.ArgumentList?.Arguments is [{ Expression: var stream }]
+        && ApacheAvroSymbols.Is(model.GetTypeInfo(encoder, cancellationToken).Type, symbols.BinaryEncoder)
+            ? (value, stream)
+            : null;
 
-        return candidate;
+    // The name, or name2, name3 and on: the first free one after skipping as many free ones as skip says.
+    private static string UniqueName(SemanticModel model, int position, string name, int skip = 0)
+    {
+        for (var n = 1; ; n++)
+        {
+            var candidate = n == 1 ? name : name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (model.LookupSymbols(position, name: candidate).Length == 0 && !Declared(model, position, candidate) && skip-- == 0)
+            {
+                return candidate;
+            }
+        }
     }
 
     // A local declared later in the same block also takes the name.

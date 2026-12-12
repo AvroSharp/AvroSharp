@@ -306,6 +306,37 @@ public class MigrationTests
         await Assert.That(await MigrationHarness.TextAsync(await MigrationHarness.FixAllAsync(document))).IsEqualTo(code);
     }
 
+    // dotnet format applies all of a rule's fixes at once, each computed against the original code; one at a time,
+    // each sees the names the earlier ones took. Both must give each write a name of its own, and the same names.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TwoWritesInOneBlock_GetNamesOfTheirOwn(bool atOnce)
+    {
+        const string Code = """
+            public static class Probe
+            {
+                public static void Write(migration.User user, migration.User other, System.IO.Stream stream)
+                {
+                    var avroBytes2 = 1;
+                    var writer = new Avro.Specific.SpecificDatumWriter<migration.User>(migration.User._SCHEMA);
+                    writer.Write(user, new Avro.IO.BinaryEncoder(stream));
+                    writer.Write(other, new Avro.IO.BinaryEncoder(stream));
+                    stream.WriteByte((byte)avroBytes2);
+                }
+            }
+            """;
+
+        var document = MigrationHarness.Document(Code);
+        var fixedDocument = atOnce ? await MigrationHarness.FixAllAtOnceAsync(document, "AVROMIG003") : await MigrationHarness.FixAllAsync(document);
+        var text = await MigrationHarness.TextAsync(fixedDocument);
+
+        await Assert.That(text).Contains("var avroBytes = user.ToAvroBytes();");
+        await Assert.That(text).Contains("var avroBytes3 = other.ToAvroBytes();");
+        await Assert.That(text).Contains("stream.Write(avroBytes3, 0, avroBytes3.Length);");
+        await Assert.That(await MigrationHarness.DiagnosticsAsync(fixedDocument)).IsEmpty();
+    }
+
     [Test]
     public async Task ANameInUse_GetsANumber()
     {

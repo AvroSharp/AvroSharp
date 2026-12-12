@@ -1,0 +1,42 @@
+{
+  "type": "record",
+  "name": "Order",
+  "namespace": "e2e.orders",
+  "fields": [
+    { "name": "id", "type": { "type": "string", "logicalType": "uuid" } },
+    { "name": "placed", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    { "name": "day", "type": { "type": "int", "logicalType": "date" } },
+    { "name": "amount", "type": { "type": "bytes", "logicalType": "decimal", "precision": 10, "scale": 2 } },
+    { "name": "status", "type": { "type": "enum", "name": "Status", "symbols": ["NEW", "SHIPPED", "CANCELLED"] } },
+    {
+      "name": "customer",
+      "type": {
+        "type": "record",
+        "name": "Customer",
+        "namespace": "e2e.people",
+        "fields": [
+          { "name": "name", "type": "string" },
+          { "name": "email", "type": ["null", "string"], "default": null }
+        ]
+      }
+    },
+    {
+      "name": "lines",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "Line",
+          "fields": [
+            { "name": "sku", "type": "string" },
+            { "name": "quantity", "type": "int" },
+            { "name": "price", "type": "double" }
+          ]
+        }
+      }
+    },
+    { "name": "tags", "type": { "type": "map", "values": "string" } },
+    { "name": "checksum", "type": { "type": "fixed", "name": "MD5", "size": 16 } },
+    { "name": "note", "type": ["null", "string"], "default": null }
+  ]
+}
