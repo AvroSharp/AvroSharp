@@ -1,0 +1,17 @@
+#nullable enable
+AvroSharp.Idl.AvroIdl
+AvroSharp.Idl.AvroIdlFile
+AvroSharp.Idl.AvroIdlFile.MainSchema.get -> AvroSharp.Schemas.AvroSchema?
+AvroSharp.Idl.AvroIdlFile.Protocol.get -> AvroSharp.Schemas.AvroProtocol?
+AvroSharp.Idl.AvroIdlFile.TryGetType(string! fullName, out AvroSharp.Schemas.NamedSchema? schema) -> bool
+AvroSharp.Idl.AvroIdlFile.Types.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.Schemas.NamedSchema!>!
+AvroSharp.Idl.AvroIdlFile.Warnings.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AvroSharp.Idl.AvroIdlOptions
+AvroSharp.Idl.AvroIdlOptions.AvroIdlOptions() -> void
+AvroSharp.Idl.AvroIdlOptions.ImportDirectories.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AvroSharp.Idl.AvroIdlOptions.ImportDirectories.init -> void
+AvroSharp.Idl.AvroIdlOptions.SchemaOptions.get -> AvroSharp.Schemas.AvroSchemaParseOptions?
+AvroSharp.Idl.AvroIdlOptions.SchemaOptions.init -> void
+static AvroSharp.Idl.AvroIdl.Parse(string! idl, AvroSharp.Idl.AvroIdlOptions? options = null) -> AvroSharp.Idl.AvroIdlFile!
+static AvroSharp.Idl.AvroIdl.ParseFile(string! path, AvroSharp.Idl.AvroIdlOptions? options = null) -> AvroSharp.Idl.AvroIdlFile!
+static AvroSharp.Idl.AvroIdlOptions.Default.get -> AvroSharp.Idl.AvroIdlOptions!

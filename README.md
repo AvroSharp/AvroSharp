@@ -31,6 +31,7 @@ All of them are built from this repository and released together, at the same ve
 | [AvroSharp.Generators](https://www.nuget.org/packages/AvroSharp.Generators) | The source generator: C# types and serializers from `.avsc` files, and from your own types marked `[AvroSerializable]`, as the project builds ([code generation](docs/code-generation.md)) |
 | [AvroSharp.Tool](https://www.nuget.org/packages/AvroSharp.Tool) | `avrosharp`, the `dotnet tool`: code generation, canonical forms, fingerprints and compatibility checks ([command-line tool](docs/cli.md)) |
 | [AvroSharp.Codecs](https://www.nuget.org/packages/AvroSharp.Codecs) | The snappy, zstandard, bzip2 and xz codecs, fully managed ([container files](#object-container-files)) |
+| [AvroSharp.Idl](https://www.nuget.org/packages/AvroSharp.Idl) | Avro IDL (`.avdl`): protocols and schemas from IDL files, read as Apache Avro's Java IDL reader reads them ([package README](https://github.com/AvroSharp/AvroSharp/tree/main/src/AvroSharp.Idl)) |
 | [AvroSharp.CodeGen](https://www.nuget.org/packages/AvroSharp.CodeGen) | The code generation engine, for your own tools |
 
 **Integrations:** add-on packages that plug AvroSharp into the clients and frameworks applications already use ([integrations](docs/integrations.md)).

@@ -8,6 +8,7 @@ Files in this folder are copied unchanged from the [Apache Avro](https://github.
 | `weather.avro`, `weather-sorted.avro`, `weather-snappy.avro`, `weather.json` | `share/test/data/` |
 | `syncInMeta.avro` | `share/test/data/syncInMeta.avro` |
 | `messageV1/*` | `share/test/data/messageV1/` |
+| `idl/*` | `lang/java/idl/src/test/idl/` (Java's IDL reader tests: `.avdl` inputs and the protocols and schemas it should produce) |
 | `LICENSE.txt`, `NOTICE.txt` | repository root |
 
 Source: tag `release-1.12.2`, commit `8fa2067f70e3012cb3fd9a8839cd97e8c7cc1772`.

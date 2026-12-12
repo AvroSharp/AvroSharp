@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Avro IDL (.avdl), read as Java's IdlReader reads it. It uses only AvroSharp's public API: an IDL file becomes
+       the JSON of a protocol, which AvroProtocol.Parse reads. -->
+  <PropertyGroup>
+    <RootNamespace>AvroSharp.Idl</RootNamespace>
+    <PackageId>AvroSharp.Idl</PackageId>
+    <Description>Avro IDL (.avdl) for AvroSharp: protocols, schemas and imports, read as Apache Avro's Java IdlReader reads them.</Description>
+    <PackageTags>$(PackageTags);idl;avdl</PackageTags>
+    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AvroSharp\AvroSharp.csproj" />
+  </ItemGroup>
+
+</Project>

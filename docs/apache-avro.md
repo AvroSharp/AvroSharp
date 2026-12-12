@@ -101,6 +101,7 @@ The limits are options ([`GenericDatumReaderOptions`](https://avrosharp.github.i
 - **JSON encoding** of the generic model, checked against Apache.Avro's JSON encoder and decoder.
 - **Java's generic helpers**: records with defaults and a builder ([`GenericRecordBuilder`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Generic.GenericRecordBuilder.html), like Java's `GenericRecordBuilder`), validation without writing ([`GenericDatumWriter.Validate`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Generic.GenericDatumWriter.Validate.html)), deep copies, and random values of a schema for tests ([`AvroRandomData`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Generic.AvroRandomData.html), like Java's `RandomData`).
 - **Protocols** (`.avpr`) as Java reads and writes them ([`AvroProtocol`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Schemas.AvroProtocol.html)), for their types; there is no RPC.
+- **Avro IDL** (`.avdl`), which Apache.Avro for C# can't read: [AvroSharp.Idl](https://github.com/AvroSharp/AvroSharp/tree/main/src/AvroSharp.Idl) reads it as Java's IDL reader does, imports included.
 - **Canonical forms and fingerprints** (CRC-64-AVRO, MD5, SHA-256: [`SchemaFingerprint`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Schemas.SchemaFingerprint.html)), also from the command line ([CLI](cli.md#schema-fingerprint)).
 
 ## When Apache.Avro is the better fit
