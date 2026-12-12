@@ -33,6 +33,7 @@ All of them are built from this repository and released together, at the same ve
 | [AvroSharp.Codecs](https://www.nuget.org/packages/AvroSharp.Codecs) | The snappy, zstandard, bzip2 and xz codecs, fully managed ([container files](#object-container-files)) |
 | [AvroSharp.Idl](https://www.nuget.org/packages/AvroSharp.Idl) | Avro IDL (`.avdl`): protocols and schemas from IDL files, read as Apache Avro's Java IDL reader reads them ([package README](https://github.com/AvroSharp/AvroSharp/tree/main/src/AvroSharp.Idl)) |
 | [AvroSharp.CodeGen](https://www.nuget.org/packages/AvroSharp.CodeGen) | The code generation engine, for your own tools |
+| [AvroSharp.Migration](https://www.nuget.org/packages/AvroSharp.Migration) | Analyzers and code fixes that move code from Apache.Avro to AvroSharp, for Visual Studio, Rider and `dotnet format` ([migration guide](docs/migrating-from-apache-avro.md#automated-fixes)) |
 
 **Integrations:** add-on packages that plug AvroSharp into the clients and frameworks applications already use ([integrations](docs/integrations.md)).
 
