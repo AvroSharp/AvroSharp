@@ -102,20 +102,10 @@ internal sealed partial class IdlCompiler : IDisposable
 
     private void Import(IdlImportSyntax import, string? directory, IdlMessages? messages, List<string> warnings)
     {
-        var path = FindImport(import, directory);
+        var (path, text) = FindImport(import, directory);
         if (!_readLocations.Add(path))
         {
             return;
-        }
-
-        string text;
-        try
-        {
-            text = File.ReadAllText(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw IdlErrors.At($"Error importing {import.Location}: {ex.Message}", import.Position, ex);
         }
 
         switch (import.Kind)
@@ -212,7 +202,7 @@ internal sealed partial class IdlCompiler : IDisposable
         _units.Add(unit);
     }
 
-    private string FindImport(IdlImportSyntax import, string? directory)
+    private (string Path, string Text) FindImport(IdlImportSyntax import, string? directory)
     {
         var candidates = new List<string>();
         if (Path.IsPathRooted(import.Location))
@@ -234,14 +224,29 @@ internal sealed partial class IdlCompiler : IDisposable
 
         foreach (var candidate in candidates)
         {
-            if (File.Exists(candidate))
+            var fullPath = Path.GetFullPath(candidate);
+            string? text;
+            try
             {
-                return Path.GetFullPath(candidate);
+                text = ReadFile(fullPath, _options);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw IdlErrors.At($"Error importing {import.Location}: {ex.Message}", import.Position, ex);
+            }
+
+            if (text is not null)
+            {
+                return (fullPath, text);
             }
         }
 
         throw IdlErrors.At($"Error importing {import.Location}: file not found", import.Position);
     }
+
+    /// <summary>A file's text, through <see cref="AvroIdlOptions.ReadFile"/> when it is set; <see langword="null"/> when there is no such file.</summary>
+    internal static string? ReadFile(string fullPath, AvroIdlOptions options) =>
+        options.ReadFile is { } read ? read(fullPath) : File.Exists(fullPath) ? File.ReadAllText(fullPath) : null;
 }
 
 /// <summary>A named type an IDL file can use: a declaration in IDL, or a definition in an imported JSON file.</summary>

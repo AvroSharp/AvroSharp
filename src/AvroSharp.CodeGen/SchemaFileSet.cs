@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Threading;
+using AvroSharp.Idl;
 using AvroSharp.Schemas;
 
 namespace AvroSharp.CodeGen;
@@ -23,8 +25,9 @@ public sealed class SchemaFileSet
     // file defines (circular references between files, #131).
     private readonly Dictionary<string, string> _declaredInFailed;
 
-    private SchemaFileSet(IReadOnlyList<AvroSchema> schemas, IReadOnlyDictionary<string, AvroSchema> schemasByPath, IReadOnlyDictionary<string, AvroSchemaException> errors, IReadOnlyDictionary<string, string> definedIn, Dictionary<string, string> declaredInFailed)
+    private SchemaFileSet(IReadOnlyList<AvroSchema> schemas, IReadOnlyDictionary<string, AvroSchema> schemasByPath, IReadOnlyDictionary<string, AvroSchemaException> errors, IReadOnlyDictionary<string, string> definedIn, Dictionary<string, string> declaredInFailed, IReadOnlyDictionary<string, IReadOnlyList<string>> warnings)
     {
+        Warnings = warnings;
         Schemas = schemas;
         SchemasByPath = schemasByPath;
         Errors = errors;
@@ -35,7 +38,7 @@ public sealed class SchemaFileSet
     /// <summary>Gets the schemas of the files that parsed, in the order they parsed.</summary>
     public IReadOnlyList<AvroSchema> Schemas { get; }
 
-    /// <summary>Gets the schema of each file that parsed, by path.</summary>
+    /// <summary>Gets the schema of each schema file (<c>.avsc</c>) that parsed, by path.</summary>
     public IReadOnlyDictionary<string, AvroSchema> SchemasByPath { get; }
 
     /// <summary>Gets the error of each file that could not be parsed, by path.</summary>
@@ -44,12 +47,15 @@ public sealed class SchemaFileSet
     /// <summary>Gets the path of the file that first defined each named type, by full name.</summary>
     public IReadOnlyDictionary<string, string> DefinedIn { get; }
 
+    /// <summary>Gets the warnings of each IDL file (<c>.avdl</c>) that has any, by path: see <see cref="AvroIdlFile.Warnings"/>.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Warnings { get; }
+
     /// <summary>
     /// Gets the error message of a file that could not be parsed. When the file defines again a type that another file
     /// defines differently, the message names that other file; when it uses a type that another file which could not
     /// be parsed defines, it names that file, and says whether the two files need each other's types.
     /// </summary>
-    /// <param name="path">The file's path, as given to <see cref="Parse"/>.</param>
+    /// <param name="path">The file's path, as given to <c>Parse</c>.</param>
     /// <exception cref="KeyNotFoundException">The file parsed, or is not in the set.</exception>
     public string GetErrorMessage(string path)
     {
@@ -144,7 +150,54 @@ public sealed class SchemaFileSet
     public static SchemaFileSet Parse(IEnumerable<(string Path, string Json)> files, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(files);
-        var parsing = new Parsing(files.OrderBy(f => f.Path, StringComparer.Ordinal).ToList(), cancellationToken);
+        return Finish(new Parsing(files.OrderBy(f => f.Path, StringComparer.Ordinal).ToList(), cancellationToken));
+    }
+
+    /// <summary>
+    /// Parses schema files, Avro IDL files (<c>.avdl</c>) and protocol files (<c>.avpr</c>) together. Schema files may
+    /// use the named types of IDL and protocol files; an IDL file's imports are read from <paramref name="files"/>, or
+    /// with <paramref name="readFile"/>.
+    /// </summary>
+    /// <param name="files">The files: a path, whose extension says what the file is, and its text.</param>
+    /// <param name="readFile">
+    /// Reads a file an IDL file imports that is not in <paramref name="files"/>: given its full path, it returns its
+    /// text, or <see langword="null"/> when there is no such file. <see langword="null"/> finds imports only in
+    /// <paramref name="files"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the parsing.</param>
+    /// <remarks>
+    /// A type that several files define identically, such as a schema file that an IDL file imports and that is in
+    /// the set as well, is accepted once. IDL and protocol files give no entry in <see cref="SchemasByPath"/>.
+    /// </remarks>
+    public static SchemaFileSet Parse(IEnumerable<(string Path, string Text)> files, Func<string, string?>? readFile, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        var sorted = files.OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
+        var parsing = new Parsing(sorted.Where(f => !IsProtocolFile(f.Path)).ToList(), cancellationToken);
+        var byFullPath = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in sorted)
+        {
+            byFullPath.TryAdd(Path.GetFullPath(file.Path), file.Text);
+        }
+
+        string? Read(string fullPath) => byFullPath.TryGetValue(fullPath, out var text) ? text : readFile?.Invoke(fullPath);
+
+        // Schema files first, so a type that one defines and an IDL file imports is defined in the schema file; then
+        // the IDL and protocol files; then the schema files that use their types.
+        parsing.RetryPending();
+        foreach (var file in sorted.Where(f => IsProtocolFile(f.Path)))
+        {
+            parsing.ParseProtocolFile(file, Read);
+        }
+
+        return Finish(parsing);
+    }
+
+    private static bool IsProtocolFile(string path) =>
+        path.EndsWith(".avdl", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".avpr", StringComparison.OrdinalIgnoreCase);
+
+    private static SchemaFileSet Finish(Parsing parsing)
+    {
         while (parsing.Pending.Count > 0)
         {
             parsing.RetryPending();
@@ -166,10 +219,10 @@ public sealed class SchemaFileSet
             }
         }
 
-        return new SchemaFileSet(parsing.Schemas, parsing.SchemasByPath, parsing.Errors, parsing.DefinedIn, declaredInFailed);
+        return new SchemaFileSet(parsing.Schemas, parsing.SchemasByPath, parsing.Errors, parsing.DefinedIn, declaredInFailed, parsing.Warnings);
     }
 
-    /// <summary>The state of one <see cref="Parse"/>: one parser for every file, and what each file gave.</summary>
+    /// <summary>The state of one <c>Parse</c>: one parser for every file, and what each file gave.</summary>
     private sealed class Parsing(List<(string Path, string Json)> pending, CancellationToken cancellationToken)
     {
         private readonly AvroSchemaParser _parser = new(new AvroSchemaParseOptions { AllowIdenticalRedefinitions = true });
@@ -183,6 +236,47 @@ public sealed class SchemaFileSet
         public Dictionary<string, AvroSchemaException> Errors { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, string> DefinedIn { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyList<string>> Warnings { get; } = new(StringComparer.Ordinal);
+
+        // An IDL or protocol file: its named types, each parsed again from its JSON with the parser of every file, so
+        // that a type defined identically elsewhere is accepted, a different one is an error, and schema files can
+        // use them.
+        public void ParseProtocolFile((string Path, string Text) file, Func<string, string?> read)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<NamedSchema> types;
+            try
+            {
+                if (file.Path.EndsWith(".avdl", StringComparison.OrdinalIgnoreCase))
+                {
+                    var idl = AvroIdl.ParseFile(file.Path, new AvroIdlOptions { ReadFile = read });
+                    types = idl.Types;
+                    if (idl.Warnings.Count > 0)
+                    {
+                        Warnings[file.Path] = idl.Warnings;
+                    }
+                }
+                else
+                {
+                    types = AvroProtocol.Parse(file.Text).Types;
+                }
+
+                foreach (var type in types)
+                {
+                    var schema = _parser.Parse(type.ToJson());
+                    Schemas.Add(schema);
+                    foreach (var name in _parser.NamedSchemas.Keys.Where(name => !DefinedIn.ContainsKey(name)).ToList())
+                    {
+                        DefinedIn[name] = file.Path;
+                    }
+                }
+            }
+            catch (AvroSchemaException ex)
+            {
+                Errors[file.Path] = ex;
+            }
+        }
 
         // Parses the pending files, again and again while any parses: a file may need a type a later file defines.
         public void RetryPending()

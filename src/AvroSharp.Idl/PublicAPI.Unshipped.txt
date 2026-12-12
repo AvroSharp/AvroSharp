@@ -15,3 +15,5 @@ AvroSharp.Idl.AvroIdlOptions.SchemaOptions.init -> void
 static AvroSharp.Idl.AvroIdl.Parse(string! idl, AvroSharp.Idl.AvroIdlOptions? options = null) -> AvroSharp.Idl.AvroIdlFile!
 static AvroSharp.Idl.AvroIdl.ParseFile(string! path, AvroSharp.Idl.AvroIdlOptions? options = null) -> AvroSharp.Idl.AvroIdlFile!
 static AvroSharp.Idl.AvroIdlOptions.Default.get -> AvroSharp.Idl.AvroIdlOptions!
+AvroSharp.Idl.AvroIdlOptions.ReadFile.get -> System.Func<string!, string?>?
+AvroSharp.Idl.AvroIdlOptions.ReadFile.init -> void

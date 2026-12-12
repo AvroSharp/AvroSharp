@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AvroSharp.CodeGen\AvroSharp.CodeGen.csproj" />
+    <ProjectReference Include="..\AvroSharp.Idl\AvroSharp.Idl.csproj" />
     <ProjectReference Include="..\AvroSharp.Codecs\AvroSharp.Codecs.csproj" />
   </ItemGroup>
 
