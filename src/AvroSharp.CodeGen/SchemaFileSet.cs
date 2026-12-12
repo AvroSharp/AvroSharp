@@ -262,9 +262,8 @@ public sealed class SchemaFileSet
                     types = AvroProtocol.Parse(file.Text).Types;
                 }
 
-                foreach (var type in types)
+                foreach (var schema in types.Select(type => _parser.Parse(type.ToJson())))
                 {
-                    var schema = _parser.Parse(type.ToJson());
                     Schemas.Add(schema);
                     foreach (var name in _parser.NamedSchemas.Keys.Where(name => !DefinedIn.ContainsKey(name)).ToList())
                     {

@@ -222,9 +222,8 @@ internal sealed partial class IdlCompiler : IDisposable
             }
         }
 
-        foreach (var candidate in candidates)
+        foreach (var fullPath in candidates.Select(Path.GetFullPath))
         {
-            var fullPath = Path.GetFullPath(candidate);
             string? text;
             try
             {
