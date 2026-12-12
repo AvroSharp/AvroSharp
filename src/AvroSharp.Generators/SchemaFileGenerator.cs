@@ -11,8 +11,9 @@ using Microsoft.CodeAnalysis.Text;
 namespace AvroSharp.Generators;
 
 /// <summary>
-/// Generates C# types and serializers for the Avro schema files (<c>.avsc</c>) passed to the compiler as
-/// <c>AdditionalFiles</c>. Files may refer to named types defined in other files.
+/// Generates C# types and serializers for the Avro schema files (<c>.avsc</c>), Avro IDL files (<c>.avdl</c>) and
+/// protocol files (<c>.avpr</c>) passed to the compiler as <c>AdditionalFiles</c>. Files may refer to named types defined
+/// in other files; an IDL file's imports must be additional files too.
 /// </summary>
 /// <remarks>
 /// MSBuild properties configure it: see <see cref="ProjectSettings"/>. <c>AvroSharpNamespace</c>, for example, is the C#
@@ -51,12 +52,20 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor s_invalidSetting = new(
         "AVROGEN006", "Unrecognized AvroSharp setting", "{0}", Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor s_idlWarning = new(
+        "AVROGEN007", "Avro IDL warning", "{0}", Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+    private static readonly string[] s_extensions = [".avsc", ".avdl", ".avpr"];
+
+    private static readonly System.Text.RegularExpressions.Regex s_warningPosition = new(
+        @"\ALine (?<line>[0-9]{1,9}), char (?<column>[0-9]{1,9}):", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
+
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         // Each file with its own settings (#18): AdditionalFiles metadata named like the MSBuild properties.
         var files = context.AdditionalTextsProvider
-            .Where(static file => file.Path.EndsWith(".avsc", StringComparison.OrdinalIgnoreCase))
+            .Where(static file => s_extensions.Any(extension => file.Path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
             .Combine(context.AnalyzerConfigOptionsProvider)
             .Select(static (input, cancellationToken) => new SchemaFile(
                 input.Left.Path,
@@ -197,10 +206,13 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
             return new GenerationResult(new EquatableArray<GeneratedSource>([]), new EquatableArray<DiagnosticInfo>([new DiagnosticInfo(s_generationFailed.Id, message, null, 0, 0)]));
         }
 
-        var set = SchemaFileSet.Parse(files.Select(file => (file.Path, file.Text)), cancellationToken);
+        // An IDL file's imports are additional files too: the generator reads no other file.
+        var set = SchemaFileSet.Parse(files.Select(file => (file.Path, file.Text)), readFile: null, cancellationToken);
         var parsed = set.Schemas;
         var definedIn = set.DefinedIn;
         var diagnostics = set.Errors.Keys.OrderBy(path => path, StringComparer.Ordinal).Select(path => DiagnosticInfo.InvalidSchema(path, set)).ToList();
+        diagnostics.AddRange(set.Warnings.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .SelectMany(pair => pair.Value.Select(warning => DiagnosticInfo.IdlWarning(pair.Key, warning))));
         diagnostics.AddRange(converterErrors.Select(error => new DiagnosticInfo(s_generationFailed.Id, error, null, 0, 0)));
         IReadOnlyList<GeneratedSource> sources = [];
         try
@@ -277,10 +289,20 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
             return new(s_invalidSchema.Id, set.GetErrorMessage(path), path, ex.LineNumber ?? 1, ex.BytePositionInLine ?? 1);
         }
 
+        // Java's IdlReader starts a warning with "Line 3, char 5: "; a warning from an imported file starts with its location.
+        public static DiagnosticInfo IdlWarning(string path, string warning)
+        {
+            var match = s_warningPosition.Match(warning);
+            return match.Success
+                ? new(s_idlWarning.Id, warning, path, int.Parse(match.Groups["line"].Value, System.Globalization.CultureInfo.InvariantCulture), int.Parse(match.Groups["column"].Value, System.Globalization.CultureInfo.InvariantCulture))
+                : new(s_idlWarning.Id, warning, path, 1, 1);
+        }
+
         public Diagnostic ToDiagnostic()
         {
             var descriptor = string.Equals(Id, s_invalidSchema.Id, StringComparison.Ordinal) ? s_invalidSchema
                 : string.Equals(Id, s_renamed.Id, StringComparison.Ordinal) ? s_renamed
+                : string.Equals(Id, s_idlWarning.Id, StringComparison.Ordinal) ? s_idlWarning
                 : s_generationFailed;
             var location = Path is null
                 ? Location.None

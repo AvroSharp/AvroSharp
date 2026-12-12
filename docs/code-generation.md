@@ -1,6 +1,6 @@
 # Code generation: the AvroSharp.Generators source generator
 
-[AvroSharp.Generators](https://www.nuget.org/packages/AvroSharp.Generators) turns Avro schema files (`.avsc`) into C# types with serializers, while your project builds. The generated code has no reflection or runtime schema lookups, and works with Native AOT and trimming. The [`avrosharp` command-line tool](cli.md) produces the same code outside the build. The generator also writes schemas and serializers for your own C# types marked `[AvroSerializable]` ([below](#from-c-types-avroserializable)); the tool doesn't.
+[AvroSharp.Generators](https://www.nuget.org/packages/AvroSharp.Generators) turns Avro schema files (`.avsc`), Avro IDL files (`.avdl`) and protocol files (`.avpr`) into C# types with serializers, while your project builds. The generated code has no reflection or runtime schema lookups, and works with Native AOT and trimming. The [`avrosharp` command-line tool](cli.md) produces the same code outside the build. The generator also writes schemas and serializers for your own C# types marked `[AvroSerializable]` ([below](#from-c-types-avroserializable)); the tool doesn't.
 
 On this page:
 - [Set up a project](#set-up-a-project)
@@ -29,6 +29,21 @@ Reference the package, and pass your schema files to the compiler as `Additional
 That is all. The package brings in the [AvroSharp](https://www.nuget.org/packages/AvroSharp) runtime package. The types appear as you edit the schemas; no build step or checked-in code is needed. See [the GeneratorPackage sample](https://github.com/AvroSharp/AvroSharp/tree/main/samples/GeneratorPackage) for a complete project with every setting, and [GeneratedTypes](https://github.com/AvroSharp/AvroSharp/tree/main/samples/GeneratedTypes) for container files and schema evolution.
 
 Schema files may refer to named types that other files define, in any order, and two files may need each other's types: each is parsed with the definitions it needs from the other. A type defined identically in several files, as schema sets written for Apache's tooling often are, is generated once.
+
+### Avro IDL and protocol files
+
+`.avdl` and `.avpr` files are `AdditionalFiles` too. The generator generates the records, errors, enums and fixed types they declare or import; a protocol's messages get no code, since .NET has no Avro RPC. IDL is read by [AvroSharp.Idl](https://github.com/AvroSharp/AvroSharp/tree/main/src/AvroSharp.Idl), as Java's IDL reader reads it.
+
+```xml
+<ItemGroup>
+  <AdditionalFiles Include="Schemas\**\*.avdl;Schemas\**\*.avsc" />
+</ItemGroup>
+```
+
+- **Imports** (`import idl`, `import protocol`, `import schema`) are found only among the `AdditionalFiles`: the generator reads no other file, so that a change to an imported file generates the code again. A schema file that an IDL file imports is generated once, as a type of that schema file (its per-file settings apply).
+- **Schema files may use the types of IDL and protocol files**, by full name.
+- **Errors** in an IDL file are AVROGEN001 at their line and column; doc comments out of place, which Java's reader warns about, are AVROGEN007.
+- `@avrosharp.converter("Acme.CountryConverter")` before a field's type names its [converter](#converters-for-logical-types), as `"avrosharp.converter"` does in JSON.
 
 ## What is generated
 
@@ -435,6 +450,7 @@ Inside the type, `AvroTypeInfo` names the generated static property, so the non-
 | AVROGEN004 | Error | `AvroSharpApacheCompatible` is set, but the project does not reference Apache.Avro. |
 | AVROGEN005 | Info | A property or type was renamed to avoid a clash with another member or a C# rule (for example `user_id` and `userId` in one record). |
 | AVROGEN006 | Warning | An `AvroSharp…` MSBuild property has a value the generator doesn't recognize, for example `AvroSharpLogicalTypes` set to `rwa`. The message names the property and the value used instead. Also reported for an `AvroSharpNamespaceMap`, `AvroSharpTypeOverrides` or `AvroSharpLogicalTypeConverters` entry that is not valid or repeats a name. |
+| AVROGEN007 | Warning | An Avro IDL file has a doc comment (`/** ... */`) where it documents nothing, as Java's IDL reader warns. |
 
 The `[AvroSerializable]` generator reports these at the code. On an error, the type gets no generated code:
 

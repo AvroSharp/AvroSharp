@@ -1,6 +1,6 @@
 # AvroSharp.Tool
 
-`avrosharp`, the command-line tool of [AvroSharp](https://github.com/AvroSharp/AvroSharp): C# types and serializers from Apache Avro™ schema files (`.avsc`), the canonical form and fingerprints of schemas, schema compatibility checks, and avro-tools' commands for container files (`file tojson`, `fromjson`, `totext`, `fromtext`, `getschema`, `getmeta`, `count`, `cat`, `concat`, `recodec`, `random`, `repair`) and for single binary-encoded values (`datum tojson` and `fromjson`, avro-tools' `fragtojson` and `jsontofrag`). It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
+`avrosharp`, the command-line tool of [AvroSharp](https://github.com/AvroSharp/AvroSharp): C# types and serializers from Apache Avro™ schema files (`.avsc`), IDL files (`.avdl`) and protocol files (`.avpr`), avro-tools' `idl` and `idl2schemata`, the canonical form and fingerprints of schemas, schema compatibility checks, and avro-tools' commands for container files (`file tojson`, `fromjson`, `totext`, `fromtext`, `getschema`, `getmeta`, `count`, `cat`, `concat`, `recodec`, `random`, `repair`) and for single binary-encoded values (`datum tojson` and `fromjson`, avro-tools' `fragtojson` and `jsontofrag`). It is a `dotnet tool`, like Apache.Avro's `avrogen`, and runs on .NET 8 or later.
 
 > **Status:** stable. It follows [semantic versioning](https://semver.org/).
 
@@ -21,7 +21,7 @@ avrosharp gen schemas/ --output Generated/ --namespace Acme.Events
 
 It writes one `.g.cs` file per named type, in folders for its namespace (`Generated/com/example/events/Order.g.cs`), or with `--flat` all in the output folder, named by full name (`Generated/com.example.events.Order.g.cs`). It is the same code as the [AvroSharp.Generators](https://www.nuget.org/packages/AvroSharp.Generators) source generator, from the same engine ([`AvroSharp.CodeGen`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.CodeGen.html)), and the generator needs no tool at all. Use the tool when the code should be checked in, or built by something other than MSBuild. The project that compiles the code references the [AvroSharp](https://www.nuget.org/packages/AvroSharp) package.
 
-- **Inputs** are files, or folders searched with their subfolders for `*.avsc` files. They may refer to named types that other files define, in any order.
+- **Inputs** are `.avsc`, `.avdl` and `.avpr` files, or folders searched with their subfolders for them. They may refer to named types that other files define, in any order. An IDL file's imports are read next to it; a protocol's messages get no code.
 - **Options**, as the generator's MSBuild settings:
 
   | Option | Meaning |
@@ -44,6 +44,15 @@ It writes one `.g.cs` file per named type, in folders for its namespace (`Genera
   | `--language-version <n>` | The C# version the code may use (default 14). |
 
 - **Nothing is written if any schema is invalid.** Each problem is reported as `path(line,column): error AVROGEN001: message`, the compiler's format.
+
+## idl and idl2schemata: Avro IDL to JSON
+
+```shell
+avrosharp idl service.avdl service.avpr        # the protocol (or a schema-syntax file's main schema); printed without an output
+avrosharp idl2schemata service.avdl schemas/    # a Name.avsc file for each named type
+```
+
+As avro-tools' commands of the same names. Imports are looked up next to the importing file, then in each `--import-dir` (`-I`) folder.
 
 ## schema: canonical form and fingerprints
 

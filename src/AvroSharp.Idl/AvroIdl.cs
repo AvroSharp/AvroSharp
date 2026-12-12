@@ -44,10 +44,14 @@ public static class AvroIdl
     /// <returns>The protocol, or the main schema, and the named types the file declares and imports.</returns>
     /// <exception cref="AvroSchemaException">The IDL is not valid, or an import cannot be read.</exception>
     /// <exception cref="IOException">The file cannot be read.</exception>
+    /// <exception cref="FileNotFoundException">There is no such file.</exception>
     public static AvroIdlFile ParseFile(string path, AvroIdlOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return IdlCompiler.Compile(File.ReadAllText(path), path, options ?? AvroIdlOptions.Default);
+        options ??= AvroIdlOptions.Default;
+        var fullPath = Path.GetFullPath(path);
+        var text = IdlCompiler.ReadFile(fullPath, options) ?? throw new FileNotFoundException($"Could not find the file '{fullPath}'.", fullPath);
+        return IdlCompiler.Compile(text, path, options);
     }
 }
 
@@ -70,6 +74,13 @@ public sealed class AvroIdlOptions
     /// <see cref="AvroSchemaParseOptions.ValidateNames"/> says.
     /// </summary>
     public AvroSchemaParseOptions? SchemaOptions { get; init; }
+
+    /// <summary>
+    /// Gets a function that reads files instead of the file system: given a full path, it returns the file's text, or
+    /// <see langword="null"/> when there is no such file. <see cref="AvroIdl.ParseFile"/> reads the file it is given,
+    /// and every import, through it. A source generator, for example, gives the text of its additional files this way.
+    /// </summary>
+    public Func<string, string?>? ReadFile { get; init; }
 }
 
 /// <summary>What an IDL file defines: a protocol, or a main schema, and its named types.</summary>

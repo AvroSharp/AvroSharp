@@ -19,7 +19,7 @@
   <Target Name="AvroSharpAddGeneratorDependencies" AfterTargets="ResolveProjectReferences">
     <ItemGroup>
       <_AvroSharpGenerator Include="@(Analyzer)" Condition="'%(Filename)' == 'AvroSharp.Generators'" />
-      <Analyzer Include="@(_AvroSharpGenerator->'%(RootDir)%(Directory)AvroSharp.dll');@(_AvroSharpGenerator->'%(RootDir)%(Directory)AvroSharp.CodeGen.dll')" />
+      <Analyzer Include="@(_AvroSharpGenerator->'%(RootDir)%(Directory)AvroSharp.dll');@(_AvroSharpGenerator->'%(RootDir)%(Directory)AvroSharp.CodeGen.dll');@(_AvroSharpGenerator->'%(RootDir)%(Directory)AvroSharp.Idl.dll')" />
     </ItemGroup>
   </Target>
 

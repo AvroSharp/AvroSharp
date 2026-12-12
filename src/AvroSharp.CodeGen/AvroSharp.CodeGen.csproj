@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AvroSharp\AvroSharp.csproj" />
+    <ProjectReference Include="..\AvroSharp.Idl\AvroSharp.Idl.csproj" />
   </ItemGroup>
 
   <!-- The attribute-driven generator emits through the internal declared-type entry point. It ships its own copy of

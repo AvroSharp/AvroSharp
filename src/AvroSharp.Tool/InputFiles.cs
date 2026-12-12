@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace AvroSharp.Tool;
 
-/// <summary>Schema files named on the command line: files, and folders searched for *.avsc files.</summary>
+/// <summary>Schema files named on the command line: files, and folders searched for *.avsc files (and for <c>gen</c>, *.avdl and *.avpr).</summary>
 internal static class InputFiles
 {
     /// <summary>
@@ -23,7 +23,11 @@ internal static class InputFiles
     }
 
     /// <summary>Reads the schema files: each file argument, and every *.avsc file under each folder argument.</summary>
-    public static bool TryRead(string[] inputs, TextWriter error, out List<(string Path, string Json)> files)
+    public static bool TryRead(string[] inputs, TextWriter error, out List<(string Path, string Json)> files) =>
+        TryRead(inputs, [".avsc"], error, out files);
+
+    /// <summary>Reads files: each file argument, and every file with one of <paramref name="extensions"/> under each folder argument.</summary>
+    public static bool TryRead(string[] inputs, string[] extensions, TextWriter error, out List<(string Path, string Json)> files)
     {
         files = [];
         var paths = new List<string>();
@@ -32,10 +36,14 @@ internal static class InputFiles
         {
             if (Directory.Exists(input))
             {
-                var found = Directory.EnumerateFiles(input, "*.avsc", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
+                var found = Directory.EnumerateFiles(input, "*", SearchOption.AllDirectories)
+                    .Where(path => extensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
                 if (found.Count == 0)
                 {
-                    Diagnostics.Error(error, $"No .avsc files in '{input}'.");
+                    var kinds = extensions.Length == 1 ? extensions[0] : string.Join(", ", extensions[..^1]) + " or " + extensions[^1];
+                    Diagnostics.Error(error, $"No {kinds} files in '{input}'.");
                     ok = false;
                 }
 

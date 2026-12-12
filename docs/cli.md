@@ -45,7 +45,7 @@ avrosharp gen <inputs>... --output <folder> [options]
 
 `gen` writes the same code as the [AvroSharp.Generators source generator](code-generation.md), which needs no tool at all. Use the tool when the generated code should be checked in, reviewed, or built by something other than MSBuild, or by an SDK older than .NET 10. The project that compiles the code references the [AvroSharp](https://www.nuget.org/packages/AvroSharp) package.
 
-**Inputs** are `.avsc` files, or folders searched with their subfolders for `*.avsc` files. All of them are parsed together, so a schema may use named types that another file defines, in any order:
+**Inputs** are schema files (`.avsc`), Avro IDL files (`.avdl`) and protocol files (`.avpr`), or folders searched with their subfolders for them. All of them are parsed together, so a schema may use named types that another file defines, in any order, including the types of IDL and protocol files. An IDL file's imports are read next to it; a protocol's messages get no code:
 
 ```shell
 avrosharp gen schemas/ -o Generated/
@@ -98,7 +98,18 @@ avrosharp gen schemas/ -o Generated/ --no-nullable --no-date-only --language-ver
 avrosharp gen schemas/ -o Generated/ --apache-compatible
 ```
 
-**Nothing is written if any schema is invalid**, so a failed run never leaves a half-updated folder. A property renamed to avoid a clash is reported as `info AVROGEN005`.
+**Nothing is written if any schema is invalid**, so a failed run never leaves a half-updated folder. A property renamed to avoid a clash is reported as `info AVROGEN005`, and a doc comment out of place in an IDL file as `warning AVROGEN007`.
+
+## idl and idl2schemata: Avro IDL to JSON
+
+```shell
+avrosharp idl service.avdl service.avpr          # the protocol; printed when no output is given
+avrosharp idl event.avdl                          # a file in schema syntax (schema Event;) gives its main schema
+cat service.avdl | avrosharp idl -
+avrosharp idl2schemata service.avdl schemas/      # schemas/Order.avsc, schemas/Status.avsc, ...
+```
+
+As avro-tools' `idl` and `idl2schemata`, from [AvroSharp.Idl](https://github.com/AvroSharp/AvroSharp/tree/main/src/AvroSharp.Idl), which reads IDL as Java's IDL reader does. `idl` writes the protocol, or the main schema of a file in the schema syntax. `idl2schemata` writes a file for each named type the IDL file declares or imports, named by the type's name without its namespace (an error if two types share one); each file defines every type it uses. Imports are looked up next to the importing file, then in each `--import-dir` (`-I`) folder, where avro-tools looks on its class path. Errors are reported as `path(line,column): error AVROGEN001: message`.
 
 ## schema canonical
 
@@ -259,6 +270,8 @@ test "$(avrosharp schema fingerprint a.avsc)" = "$(avrosharp schema fingerprint 
 | avrogen | avrosharp |
 |---|---|
 | `avrogen -s schema.avsc out/` | `avrosharp gen schema.avsc -o out/` |
+| `avrogen -p protocol.avpr out/` | `avrosharp gen protocol.avpr -o out/` (types only; no RPC interface) |
+| `avro-tools idl` + `avrogen` | `avrosharp gen service.avdl -o out/` |
 | `--namespace a:b` | `-m a:b` (or `--namespace-map a:b`) |
 | classes for Apache.Avro | the same with `--apache-compatible`; without it, classes for AvroSharp |
 

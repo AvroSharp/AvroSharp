@@ -249,7 +249,7 @@ public class GenCommandTests
 
         await Assert.That(result.ExitCode).IsEqualTo(1);
         await Assert.That(result.Error).Contains($"error: '{missing}' is not a file or folder.");
-        await Assert.That(result.Error).Contains($"error: No .avsc files in '{tool.PathOf("empty")}'.");
+        await Assert.That(result.Error).Contains($"error: No .avsc, .avdl or .avpr files in '{tool.PathOf("empty")}'.");
         await Assert.That(Directory.Exists(tool.PathOf("out"))).IsFalse();
     }
 

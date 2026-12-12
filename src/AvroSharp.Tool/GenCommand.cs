@@ -9,8 +9,8 @@ using AvroSharp.CodeGen;
 namespace AvroSharp.Tool;
 
 /// <summary>
-/// <c>avrosharp gen</c>: C# types and serializers from <c>.avsc</c> files, as the source generator makes them, with the
-/// same options (<see cref="CodeGenOptions"/>).
+/// <c>avrosharp gen</c>: C# types and serializers from <c>.avsc</c>, <c>.avdl</c> and <c>.avpr</c> files, as the source
+/// generator makes them, with the same options (<see cref="CodeGenOptions"/>).
 /// </summary>
 internal static class GenCommand
 {
@@ -18,11 +18,13 @@ internal static class GenCommand
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    private static readonly string[] s_extensions = [".avsc", ".avdl", ".avpr"];
+
     public static Command Create(TextWriter output, TextWriter error)
     {
         var inputs = new Argument<string[]>("inputs")
         {
-            Description = "Schema files, or folders searched (with their subfolders) for *.avsc files. Files may refer to named types that other files define, in any order.",
+            Description = "Schema files (.avsc), Avro IDL files (.avdl) and protocol files (.avpr), or folders searched (with their subfolders) for them. Files may refer to named types that other files define, in any order; schema files may use the types of IDL and protocol files.",
             Arity = ArgumentArity.OneOrMore,
         };
         inputs.Validators.Add(result => InputFiles.RejectOptionLikeInputs(result, allowStandardInput: false));
@@ -37,7 +39,7 @@ internal static class GenCommand
         };
         var options = new GenOptions();
 
-        var command = new Command("gen", "Generate C# types and serializers from Avro schema files (.avsc).");
+        var command = new Command("gen", "Generate C# types and serializers from Avro schema files (.avsc), Avro IDL files (.avdl) and protocol files (.avpr).");
         command.Arguments.Add(inputs);
         command.Options.Add(outputOption);
         command.Options.Add(flat);
@@ -48,12 +50,20 @@ internal static class GenCommand
 
     private static int Run(string[] inputs, string outputFolder, bool flat, CodeGenOptions options, TextWriter output, TextWriter error)
     {
-        if (!InputFiles.TryRead(inputs, error, out var files))
+        if (!InputFiles.TryRead(inputs, s_extensions, error, out var files))
         {
             return Cli.Failure;
         }
 
-        var set = SchemaFileSet.Parse(files);
+        var set = SchemaFileSet.Parse(files, ReadImport);
+        foreach (var (path, warnings) in set.Warnings.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            foreach (var warning in warnings)
+            {
+                Diagnostics.Warning(error, path, Diagnostics.IdlWarning, warning);
+            }
+        }
+
         if (set.Errors.Count > 0)
         {
             foreach (var path in set.Errors.Keys.OrderBy(path => path, StringComparer.Ordinal))
@@ -95,6 +105,9 @@ internal static class GenCommand
         output.WriteLine($"Generated {sources.Count} file(s) from {files.Count} schema file(s) in {outputFolder}.");
         return Cli.Success;
     }
+
+    /// <summary>Reads a file an IDL file imports: its text, or null when there is no such file.</summary>
+    internal static string? ReadImport(string fullPath) => File.Exists(fullPath) ? File.ReadAllText(fullPath) : null;
 
     /// <summary>
     /// A generated file's path under the output folder: in folders for its C# namespace (<c>com/example/Order.g.cs</c>),

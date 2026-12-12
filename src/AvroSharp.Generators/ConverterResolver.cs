@@ -21,7 +21,8 @@ internal sealed class ConverterResolver : IEquatable<ConverterResolver>
 
     private const char Separator = '\t';
 
-    private static readonly Regex s_named = new("\"avrosharp\\.converter\"\\s*:\\s*\"(?<name>[^\"]*)\"", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
+    // In schema JSON "avrosharp.converter": "Name", in Avro IDL @avrosharp.converter("Name").
+    private static readonly Regex s_named = new("(?:\"avrosharp\\.converter\"\\s*:|@avrosharp\\.converter\\s*\\()\\s*\"(?<name>[^\"]*)\"", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
 
     private ConverterResolver(EquatableArray<string> byLogicalType, EquatableArray<string> named, EquatableArray<string> errors)
     {

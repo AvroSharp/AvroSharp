@@ -19,3 +19,5 @@ AvroSharp.CodeGen.CodeGenOptions.UnionTypes.init -> void
 AvroSharp.CodeGen.CodeGenUnionType
 AvroSharp.CodeGen.CodeGenUnionType.Object = 0 -> AvroSharp.CodeGen.CodeGenUnionType
 AvroSharp.CodeGen.CodeGenUnionType.Struct = 1 -> AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.SchemaFileSet.Warnings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>!
+static AvroSharp.CodeGen.SchemaFileSet.Parse(System.Collections.Generic.IEnumerable<(string! Path, string! Text)>! files, System.Func<string!, string?>? readFile, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> AvroSharp.CodeGen.SchemaFileSet!
