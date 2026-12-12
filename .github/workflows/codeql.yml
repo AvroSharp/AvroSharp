@@ -48,6 +48,7 @@ jobs:
         run: |
           dotnet build src/AvroSharp.Codecs -c Release
           dotnet build src/AvroSharp.Idl -c Release
+          dotnet build src/AvroSharp.Migration -c Release
           dotnet build src/AvroSharp.Generators -c Release
           dotnet build src/AvroSharp.Tool -c Release
 

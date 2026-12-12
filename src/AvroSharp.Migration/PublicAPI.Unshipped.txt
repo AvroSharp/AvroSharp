@@ -1,0 +1,10 @@
+#nullable enable
+AvroSharp.Migration.ApacheAvroMigrationAnalyzer
+AvroSharp.Migration.ApacheAvroMigrationAnalyzer.ApacheAvroMigrationAnalyzer() -> void
+AvroSharp.Migration.ApacheAvroMigrationCodeFixProvider
+AvroSharp.Migration.ApacheAvroMigrationCodeFixProvider.ApacheAvroMigrationCodeFixProvider() -> void
+override AvroSharp.Migration.ApacheAvroMigrationAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override AvroSharp.Migration.ApacheAvroMigrationAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override AvroSharp.Migration.ApacheAvroMigrationCodeFixProvider.FixableDiagnosticIds.get -> System.Collections.Immutable.ImmutableArray<string!>
+override AvroSharp.Migration.ApacheAvroMigrationCodeFixProvider.GetFixAllProvider() -> Microsoft.CodeAnalysis.CodeFixes.FixAllProvider!
+override AvroSharp.Migration.ApacheAvroMigrationCodeFixProvider.RegisterCodeFixesAsync(Microsoft.CodeAnalysis.CodeFixes.CodeFixContext context) -> System.Threading.Tasks.Task!

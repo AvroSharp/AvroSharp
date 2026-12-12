@@ -2,7 +2,7 @@
 
 This guide maps code written for Apache.Avro (the `Apache.Avro` NuGet package) to AvroSharp. Both libraries implement the same specification, so they read each other's data. Services, and the code within one service, can move one step at a time.
 
-Every example here is taken from the [Migration sample](../samples/Migration/Program.cs). CI builds and runs it against both libraries, and a test checks that each code block below appears in it, so the examples compile against the current API. [AvroSharp and Apache.Avro](apache-avro.md) compares the two libraries. Automated fixes for the mechanical parts are planned in [#151](https://github.com/AvroSharp/AvroSharp/issues/151).
+Every example here is taken from the [Migration sample](../samples/Migration/Program.cs). CI builds and runs it against both libraries, and a test checks that each code block below appears in it, so the examples compile against the current API. [AvroSharp and Apache.Avro](apache-avro.md) compares the two libraries. [Automated fixes](#automated-fixes) do the mechanical parts.
 
 ## The plan
 
@@ -10,6 +10,29 @@ Every example here is taken from the [Migration sample](../samples/Migration/Pro
 2. **Replace avrogen's classes** with the source generator in the Apache.Avro compatibility mode. Code written for the classes compiles unchanged, and Apache's `SpecificDatumWriter<T>`/`SpecificDatumReader<T>` still accept them. See [generated types](#generated-types).
 3. **Move call sites** to AvroSharp's APIs, one at a time, using the tables below.
 4. **Turn the compatibility mode off, and drop the Apache.Avro reference**, once nothing calls Apache's API. This is the one step that changes types: see [logical types and names](#logical-types-and-names).
+
+## Automated fixes
+
+The [AvroSharp.Migration](https://www.nuget.org/packages/AvroSharp.Migration) package does part of step 3. Its analyzers find Apache.Avro calls that have an AvroSharp equivalent, and its code fixes rewrite them:
+
+| Rule | Apache.Avro | AvroSharp |
+|---|---|---|
+| AVROMIG001 | `Schema.Parse(json)`, and casts to its schema types | `AvroSchema.Parse(json)`, and AvroSharp's schema types ([schemas](#schemas)) |
+| AVROMIG002 | `SchemaNormalization.ParsingFingerprint64(schema)` | `schema.Fingerprint64` |
+| AVROMIG003 | `SpecificDatumWriter<T>` + `BinaryEncoder` + `Write`, for a generated `T` | `value.ToAvroBytes()` written to the stream ([generated types](#generated-types)) |
+| AVROMIG004 | `SpecificDatumReader<T>` + `BinaryDecoder` + `Read` of bytes, with `T`'s own schema | `T.FromAvroBytes(bytes)` |
+
+Visual Studio and Rider offer them as lightbulbs, with "fix all in solution". From the command line, run `dotnet format` once per rule, since given several rules it finds the code only once, before the first fix:
+
+```shell
+dotnet add package AvroSharp.Migration
+dotnet format analyzers --diagnostics AVROMIG001 --severity info
+dotnet format analyzers --diagnostics AVROMIG002 --severity info
+dotnet format analyzers --diagnostics AVROMIG003 --severity info
+dotnet format analyzers --diagnostics AVROMIG004 --severity info
+```
+
+A call in another shape keeps its diagnostic, without a fix, and the sections below cover it. Examples are an encoder kept in a variable, or a reader that resolves another writer schema. The rest of this guide is still needed: the generic model, container files, streams and exceptions need judgment that a fix can't make.
 
 ## The namespaces
 

@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Analyzers and code fixes that move code from Apache.Avro to AvroSharp (#151), applied by Visual Studio, Rider and
+       `dotnet format analyzers`. Nothing of it ships at run time. -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0</TargetFrameworks>
+    <RootNamespace>AvroSharp.Migration</RootNamespace>
+    <PackageId>AvroSharp.Migration</PackageId>
+    <Description>Analyzers and code fixes that migrate code from Apache.Avro to AvroSharp: schema parsing, fingerprints, and the SpecificDatumWriter/SpecificDatumReader boilerplate of generated types.</Description>
+    <PackageTags>$(PackageTags);migration;analyzers;apache-avro</PackageTags>
+    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeSymbols>false</IncludeSymbols>
+    <DebugType>embedded</DebugType>
+    <!-- RS1038: the code fixes need the Workspaces assembly next to the analyzers. The command-line compiler loads only
+         the analyzers, which don't touch Workspaces types, as Meziantou's and Roslynator's single packages do. -->
+    <NoWarn>$(NoWarn);NU5128;RS1038</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Roslyn 4.8 (the .NET 8 SDK, Visual Studio 2022 17.8): projects still on Apache.Avro are often on older SDKs. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="4.8.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <!-- The analyzers go in analyzers/dotnet/cs; nothing goes in lib/. -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AvroSharpPackAnalyzer</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="AvroSharpPackAnalyzer">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>
