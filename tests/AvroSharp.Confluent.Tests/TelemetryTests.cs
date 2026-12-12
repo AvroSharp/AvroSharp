@@ -15,8 +15,15 @@ namespace AvroSharp.Confluent.Tests;
 /// The metrics and traces of the <c>AvroSharp.Confluent</c> meter and activity source, as an OpenTelemetry exporter
 /// sees them. Tests run in parallel, so each measurement is matched to this test's topic or subject.
 /// </summary>
+[NotInParallel(Listening)]
 public class TelemetryTests
 {
+    /// <summary>
+    /// The key of tests that must not run while a listener is on: the listener measures every message in the process,
+    /// so a test that counts a message's allocations would count the listener's too (#279).
+    /// </summary>
+    public const string Listening = "AvroSharp.Confluent telemetry listener";
+
     [Test]
     public async Task AListener_SeesRegistryCalls_Durations_AndErrors()
     {
