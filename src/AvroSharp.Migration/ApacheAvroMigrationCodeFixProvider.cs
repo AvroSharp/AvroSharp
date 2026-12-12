@@ -219,12 +219,13 @@ public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
                 replacements[declaration.Type] = Type(generator, fileWriter, addImport: false).WithTriviaFrom(declaration.Type);
             }
 
-            foreach (var name in calls.Select(call => ((MemberAccessExpressionSyntax)call.Parent!).Name))
+            var renames = calls
+                .Select(call => ((MemberAccessExpressionSyntax)call.Parent!).Name)
+                .Select(name => (Name: name, Renamed: name.Identifier.ValueText switch { "Append" => "Write", "Close" => "Dispose", _ => null }))
+                .Where(rename => rename.Renamed is not null);
+            foreach (var (name, renamed) in renames)
             {
-                if (name.Identifier.ValueText switch { "Append" => "Write", "Close" => "Dispose", _ => null } is { } renamed)
-                {
-                    replacements[name] = SyntaxFactory.IdentifierName(renamed).WithTriviaFrom(name);
-                }
+                replacements[name] = SyntaxFactory.IdentifierName(renamed!).WithTriviaFrom(name);
             }
 
             return root.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]);
