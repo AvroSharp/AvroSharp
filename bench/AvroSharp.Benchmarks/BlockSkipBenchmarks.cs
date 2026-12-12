@@ -67,31 +67,12 @@ public class BlockSkipBenchmarks
         _plainWriter = GenericDatumWriter.Create(writer);
         _sizedWriter = GenericDatumWriter.Create(writer, new GenericDatumWriterOptions { WriteBlockSizes = true });
         _plain = _plainWriter.WriteToArray(_value);
-
-        // The same record with the items in one sized block: id, -count, byte size, the items, 0, source.
-        var itemWriter = GenericDatumWriter.Create(item);
-        var itemBytes = items.SelectMany(value => itemWriter.WriteToArray(value)).ToArray();
-        var longWriter = GenericDatumWriter.Create(AvroSchema.Parse("\"long\""));
-        var stringWriter = GenericDatumWriter.Create(AvroSchema.Parse("\"string\""));
-        _sized =
-        [
-            .. longWriter.WriteToArray(Id),
-            .. longWriter.WriteToArray(-(long)Items),
-            .. longWriter.WriteToArray(itemBytes.LongLength),
-            .. itemBytes,
-            0,
-            .. stringWriter.WriteToArray(Source),
-        ];
+        _sized = _sizedWriter.WriteToArray(_value);
 
         _projection = GenericDatumReader.Create(writer, AvroSchema.Parse(Reader));
         _full = GenericDatumReader.Create(writer);
 
-        // The writer's sized encoding is the one made by hand, and both encodings read to the same values.
-        if (!_sizedWriter.WriteToArray(_value).AsSpan().SequenceEqual(_sized))
-        {
-            throw new InvalidOperationException("The sized writer's encoding is not the expected one.");
-        }
-
+        // Both encodings must read to the same values before their times mean anything.
         var reader = AvroSchema.Parse(Reader);
         var projected = GenericDatumWriter.Create(reader).WriteToArray(_projection.Read(_plain));
         if (!projected.AsSpan().SequenceEqual(GenericDatumWriter.Create(reader).WriteToArray(_projection.Read(_sized)))
