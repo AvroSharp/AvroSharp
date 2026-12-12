@@ -75,7 +75,10 @@ public class SyncAndConfigTests
     // schema lookups. A read allocates the value; the synchronous one also copies the message, which Confluent's schema
     // ID decoders take as memory, and the asynchronous one adds its task instead. A string is measured: the serde's own
     // costs, not those of a type's values (such as Apache.Avro's AvroDecimal, which allocates as it converts).
+    // Not while TelemetryTests listens (#279): its listener is process-wide, so every message here would be measured,
+    // and its callback allocates on this thread (335 bytes a message instead of 67).
     [Test]
+    [NotInParallel(TelemetryTests.Listening)]
     [SuppressMessage("Usage", "VSTHRD002:Avoid problematic synchronous waits", Justification = "Measures the allocations of an asynchronous call that completes synchronously; awaiting it would add the state machine's.")]
     public async Task AfterWarmUp_SerializeAllocatesOnlyTheMessage_AndAsyncOnlyATaskMore()
     {
