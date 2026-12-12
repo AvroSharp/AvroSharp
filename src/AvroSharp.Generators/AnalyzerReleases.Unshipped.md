@@ -7,3 +7,4 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 AVROGEN119 | AvroSharp | Error | A converter of a member does not fit it, or does not convert from an Avro value
 AVROGEN120 | AvroSharp | Error | [AvroFlatten] does not fit a member: not an [AvroSerializable] class, nullable, or flattened into itself
+AVROGEN007 | AvroSharp | Warning | A warning in an Avro IDL file, such as an out-of-place documentation comment

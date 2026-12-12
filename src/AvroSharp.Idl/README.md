@@ -21,7 +21,9 @@ foreach (var warning in idl.Warnings)         // doc comments that document noth
 }
 ```
 
-[`AvroIdl.Parse`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Idl.AvroIdl.Parse.html) reads IDL text instead of a file.
+[`AvroIdl.Parse`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Idl.AvroIdl.Parse.html) reads IDL text instead of a file. [`AvroIdlOptions.ReadFile`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Idl.AvroIdlOptions.ReadFile.html) reads files from somewhere other than the file system.
+
+To generate C# from IDL, pass `.avdl` files to the [AvroSharp.Generators](https://www.nuget.org/packages/AvroSharp.Generators) source generator as `AdditionalFiles`, or to `avrosharp gen`. `avrosharp idl` and `avrosharp idl2schemata` ([AvroSharp.Tool](https://www.nuget.org/packages/AvroSharp.Tool)) write the JSON, as avro-tools does.
 
 ## What is read
 
