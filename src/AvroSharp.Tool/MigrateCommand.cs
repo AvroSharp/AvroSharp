@@ -151,7 +151,7 @@ internal static partial class MigrateCommand
             var folders = new List<string> { _folder };
             foreach (var folder in schemaFolders)
             {
-                var full = Path.GetFullPath(Path.Combine(_folder, folder));
+                var full = Path.GetFullPath(folder, _folder);
                 if (!Directory.Exists(full))
                 {
                     Diagnostics.Error(error, $"The --schemas folder '{folder}' does not exist.");
@@ -309,7 +309,7 @@ internal static partial class MigrateCommand
         {
             for (var folder = new DirectoryInfo(_folder); folder is not null; folder = folder.Parent)
             {
-                var props = Path.Combine(folder.FullName, "Directory.Packages.props");
+                var props = Path.Join(folder.FullName, "Directory.Packages.props");
                 if (File.Exists(props))
                 {
                     return File.ReadAllText(props).Contains("<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>", StringComparison.OrdinalIgnoreCase) ? props : null;
