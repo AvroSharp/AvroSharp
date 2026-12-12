@@ -130,6 +130,36 @@ internal static class MigrationHarness
         throw new InvalidOperationException("The fixes did not converge.");
     }
 
+    /// <summary>
+    /// Applies every fix of one rule at once, through the provider's fix-all provider, as <c>dotnet format analyzers
+    /// --diagnostics</c> does: each fix is computed against the original code, then the changes are merged.
+    /// </summary>
+    public static async Task<Document> FixAllAtOnceAsync(Document document, string diagnosticId)
+    {
+        var provider = new ApacheAvroMigrationCodeFixProvider();
+        var context = new FixAllContext(document, provider, FixAllScope.Document, diagnosticId, [diagnosticId], new Diagnostics(), CancellationToken.None);
+        var action = await provider.GetFixAllProvider()!.GetFixAsync(context).ConfigureAwait(false);
+        if (action is null)
+        {
+            return document;
+        }
+
+        var operation = (await action.GetOperationsAsync(CancellationToken.None).ConfigureAwait(false)).OfType<ApplyChangesOperation>().Single();
+        return operation.ChangedSolution.GetDocument(document.Id)!;
+    }
+
+    private sealed class Diagnostics : FixAllContext.DiagnosticProvider
+    {
+        public override async Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken) =>
+            await AnalyzeAsync(document).ConfigureAwait(false);
+
+        public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken) =>
+            Task.FromResult(Enumerable.Empty<Diagnostic>());
+
+        public override async Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) =>
+            await AnalyzeAsync(project.Documents.Single(document => string.Equals(document.Name, "Code.cs", StringComparison.Ordinal))).ConfigureAwait(false);
+    }
+
     public static async Task<string> TextAsync(Document document) => (await document.GetTextAsync().ConfigureAwait(false)).ToString();
 
     /// <summary>Compiles the project, with no errors or warnings, and returns what <c>Probe.Run()</c> returns.</summary>

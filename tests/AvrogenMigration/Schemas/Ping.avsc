@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "Ping",
+  "namespace": "e2e.monitoring",
+  "fields": [
+    { "name": "host", "type": "string" },
+    { "name": "sequence", "type": "long" },
+    { "name": "up", "type": "boolean" },
+    { "name": "latency", "type": "float" },
+    { "name": "payload", "type": "bytes" },
+    { "name": "detail", "type": ["null", "int", "string"], "default": null }
+  ]
+}
