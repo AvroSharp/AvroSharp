@@ -14,6 +14,8 @@ The rules report only in projects that reference both Apache.Avro and AvroSharp.
 | AVROMIG002 | `SchemaNormalization.ParsingFingerprint64(schema)` | `schema.Fingerprint64`: the same number. |
 | AVROMIG003 | `SpecificDatumWriter<T>.Write(value, new BinaryEncoder(stream))`, for a `T` that AvroSharp generates | `var avroBytes = value.ToAvroBytes();` and `stream.Write(avroBytes, 0, avroBytes.Length);`: the same bytes. |
 | AVROMIG004 | `SpecificDatumReader<T>.Read(null, new BinaryDecoder(new MemoryStream(bytes)))`, for a `T` that AvroSharp generates, read with its own schema | `T.FromAvroBytes(bytes)` |
+| AVROMIG005 | `DataFileWriter<T>.OpenWriter(new SpecificDatumWriter<T>(T._SCHEMA), stream[, codec][, leaveOpen])`, for a generated `T`, in a local used only for `Append`, `Flush`, `Sync`, `Close` and `Dispose` | `AvroFileWriter.Create<T>(stream, T.AvroSharpSchema, T.Write[, new AvroFileWriterOptions { Codec = ..., LeaveOpen = ... }])`, with `Append` → `Write` and `Close` → `Dispose`. The null and deflate codecs only: the others are in AvroSharp.Codecs. |
+| AVROMIG006 | `DataFileReader<T>.OpenReader(...)`, for a generated `T` | Reported only: `AvroFileReader.Open` and `ReadAll()` replace it and its `HasNext`/`Next` loop. |
 
 A call that isn't in one of these shapes keeps its diagnostic, without a fix, and the guide covers it. Examples are an encoder in a variable, or a reader created with another writer schema, which resolves and needs `T.FromAvroBytes(bytes, writerSchema)` with an `AvroSchema`. The fixes leave the writer and reader variables in place, unused.
 
@@ -27,6 +29,7 @@ dotnet format analyzers --diagnostics AVROMIG001 --severity info
 dotnet format analyzers --diagnostics AVROMIG002 --severity info
 dotnet format analyzers --diagnostics AVROMIG003 --severity info
 dotnet format analyzers --diagnostics AVROMIG004 --severity info
+dotnet format analyzers --diagnostics AVROMIG005 --severity info
 ```
 
 Run one rule at a time. Given several, `dotnet format` applies them one after another but finds the code to fix only once, before the first. A rule whose code an earlier rule moved is then skipped ("didn't return a Fix All action"). Running the same command again also finishes the job.

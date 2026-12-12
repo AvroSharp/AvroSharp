@@ -14,7 +14,9 @@ public sealed class ApacheAvroMigrationAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(MigrationDiagnostics.SchemaParse, MigrationDiagnostics.Fingerprint, MigrationDiagnostics.SpecificWrite, MigrationDiagnostics.SpecificRead);
+        ImmutableArray.Create(
+            MigrationDiagnostics.SchemaParse, MigrationDiagnostics.Fingerprint, MigrationDiagnostics.SpecificWrite, MigrationDiagnostics.SpecificRead,
+            MigrationDiagnostics.FileWriter, MigrationDiagnostics.FileReader);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -70,6 +72,17 @@ public sealed class ApacheAvroMigrationAnalyzer : DiagnosticAnalyzer
             else if (method is { Name: "ParsingFingerprint64", Parameters.Length: 1 } && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.SchemaNormalization))
             {
                 context.ReportDiagnostic(Diagnostic.Create(MigrationDiagnostics.Fingerprint, location));
+            }
+            else if (method.ContainingType is { TypeArguments: [var fileType] } container && ApacheAvroSymbols.IsGenerated(fileType))
+            {
+                if (method.Name is "OpenWriter" && ApacheAvroSymbols.Is(container, symbols.DataFileWriter))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(MigrationDiagnostics.FileWriter, location, fileType.Name));
+                }
+                else if (method.Name is "OpenReader" && ApacheAvroSymbols.Is(container, symbols.DataFileReader))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(MigrationDiagnostics.FileReader, location, fileType.Name));
+                }
             }
 
             return;

@@ -170,6 +170,137 @@ public class MigrationTests
         await Assert.That(text).Contains("var back = migration.User.FromAvroBytes(output.ToArray());");
     }
 
+    // A container file written with DataFileWriter and read back with Apache.Avro's generic reader. (Its specific reader
+    // finds types by name across the process, where each test compiles a migration.User of its own.)
+    private const string ContainerFile = """
+        using System.IO;
+        using Avro.File;
+        using Avro.Specific;
+
+        public static class Probe
+        {
+            public static string Run()
+            {
+                var file = new MemoryStream();
+                using (IFileWriter<migration.User> writer = DataFileWriter<migration.User>.OpenWriter(
+                    new SpecificDatumWriter<migration.User>(migration.User._SCHEMA), file, Codec.CreateCodec(Codec.Type.Deflate), leaveOpen: true))
+                {
+                    writer.Append(new migration.User { name = "Ada", age = 36, emails = new System.Collections.Generic.List<string> { "a@example.com" } });
+                    writer.Flush();
+                    writer.Append(new migration.User { name = "Bob", age = 41, emails = new System.Collections.Generic.List<string>() });
+                }
+
+                file.Position = 0;
+                using var reader = DataFileReader<Avro.Generic.GenericRecord>.OpenReader(file);
+                var names = new System.Collections.Generic.List<string>();
+                while (reader.HasNext())
+                {
+                    var user = reader.Next();
+                    names.Add($"{user["name"]}:{user["age"]}:{((object[])user["emails"]).Length}");
+                }
+
+                return reader.GetMetaString("avro.codec") + " " + string.Join(",", names);
+            }
+        }
+        """;
+
+    [Test]
+    public async Task AContainerFileWriter_BecomesAvroFileWriter_AndApacheStillReadsTheFile()
+    {
+        var original = MigrationHarness.Document(ContainerFile);
+        var diagnostics = await MigrationHarness.DiagnosticsAsync(original);
+        var fixedDocument = await MigrationHarness.FixAllAsync(original);
+        var text = await MigrationHarness.TextAsync(fixedDocument);
+
+        await Assert.That(string.Join(" ", diagnostics.Select(d => d.Id))).IsEqualTo("AVROMIG005");
+        await Assert.That(text).Contains("using (AvroFileWriter<migration.User> writer = AvroFileWriter.Create<migration.User>(file, migration.User.AvroSharpSchema, migration.User.Write, new AvroFileWriterOptions { Codec = AvroCodec.Deflate, LeaveOpen = true }))");
+        await Assert.That(text).Contains("writer.Write(new migration.User { name = \"Ada\"");
+        await Assert.That(text).Contains("writer.Flush();");
+        await Assert.That(text).Contains("using AvroSharp.Containers;");
+        await Assert.That(await MigrationHarness.DiagnosticsAsync(fixedDocument)).IsEmpty();
+        await Assert.That(await MigrationHarness.RunAsync(fixedDocument)).IsEqualTo(await MigrationHarness.RunAsync(original));
+        await Assert.That(await MigrationHarness.RunAsync(original)).IsEqualTo("deflate Ada:36:1,Bob:41:0");
+    }
+
+    [Test]
+    public async Task AContainerFileReader_IsReported_ButNotRewritten()
+    {
+        const string Code = """
+            public static class Probe
+            {
+                public static int Count(System.IO.Stream stream)
+                {
+                    using var reader = Avro.File.DataFileReader<migration.User>.OpenReader(stream, migration.User._SCHEMA);
+                    var count = 0;
+                    while (reader.HasNext())
+                    {
+                        reader.Next();
+                        count++;
+                    }
+
+                    return count;
+                }
+            }
+            """;
+
+        var document = MigrationHarness.Document(Code);
+
+        await Assert.That((await MigrationHarness.DiagnosticsAsync(document)).Single().Id).IsEqualTo("AVROMIG006");
+        await Assert.That(await MigrationHarness.TextAsync(await MigrationHarness.FixAllAsync(document))).IsEqualTo(Code);
+    }
+
+    [Test]
+    public async Task AContainerFileWriter_WithDefaults_GetsNoOptions()
+    {
+        const string Code = """
+            public static class Probe
+            {
+                public static void Write(System.IO.Stream stream, migration.User user)
+                {
+                    using var writer = Avro.File.DataFileWriter<migration.User>.OpenWriter(new Avro.Specific.SpecificDatumWriter<migration.User>(migration.User._SCHEMA), stream);
+                    writer.Append(user);
+                    writer.Close();
+                }
+            }
+            """;
+
+        var text = await MigrationHarness.TextAsync(await MigrationHarness.FixAllAsync(MigrationHarness.Document(Code)));
+
+        await Assert.That(text).Contains("using var writer = AvroFileWriter.Create<migration.User>(stream, migration.User.AvroSharpSchema, migration.User.Write);");
+        await Assert.That(text).Contains("writer.Write(user);");
+        await Assert.That(text).Contains("writer.Dispose();");
+    }
+
+    [Test]
+    [Arguments("Codec.CreateCodec(Codec.Type.Snappy)", "")]
+    [Arguments("Codec.CreateCodec(Codec.Type.Null)", "writer.SetSyncInterval(4096);")]
+    [Arguments("Codec.CreateCodec(Codec.Type.Null)", "Keep(writer);")]
+    public async Task AContainerFileWriter_InAnotherShape_IsReported_ButNotRewritten(string codec, string use)
+    {
+        var code = $$"""
+            using Avro.File;
+
+            public static class Probe
+            {
+                public static void Write(System.IO.Stream stream, migration.User user)
+                {
+                    using var writer = DataFileWriter<migration.User>.OpenWriter(new Avro.Specific.SpecificDatumWriter<migration.User>(migration.User._SCHEMA), stream, {{codec}});
+                    writer.Append(user);
+                    {{use}}
+                }
+
+                private static void Keep(IFileWriter<migration.User> writer)
+                {
+                }
+            }
+            """;
+
+        var document = MigrationHarness.Document(code);
+
+        await Assert.That((await MigrationHarness.DiagnosticsAsync(document)).Single().Id).IsEqualTo("AVROMIG005");
+        await Assert.That(await MigrationHarness.TextAsync(await MigrationHarness.FixAllAsync(document))).IsEqualTo(code);
+    }
+
     [Test]
     public async Task ANameInUse_GetsANumber()
     {

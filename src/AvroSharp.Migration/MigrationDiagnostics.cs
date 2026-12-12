@@ -43,4 +43,22 @@ internal static class MigrationDiagnostics
         DiagnosticSeverity.Info,
         isEnabledByDefault: true,
         helpLinkUri: Guide + "#generated-types");
+
+    public static readonly DiagnosticDescriptor FileWriter = new(
+        "AVROMIG005",
+        "Write the container file with AvroSharp",
+        "DataFileWriter of '{0}', a type AvroSharp generates: AvroFileWriter.Create writes the same file format",
+        Category,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: Guide + "#container-files");
+
+    public static readonly DiagnosticDescriptor FileReader = new(
+        "AVROMIG006",
+        "Read the container file with AvroSharp",
+        "DataFileReader of '{0}', a type AvroSharp generates: AvroFileReader.Open reads it, and ReadAll replaces the HasNext/Next loop",
+        Category,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: Guide + "#container-files");
 }

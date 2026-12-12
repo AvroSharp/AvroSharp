@@ -21,9 +21,12 @@ namespace AvroSharp.Migration;
 [Shared]
 public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
 {
+    private static readonly string[] s_schemaProperties = ["AvroSharpSchema", "Schema"];
+
     /// <inheritdoc/>
     public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(
-        MigrationDiagnostics.SchemaParse.Id, MigrationDiagnostics.Fingerprint.Id, MigrationDiagnostics.SpecificWrite.Id, MigrationDiagnostics.SpecificRead.Id);
+        MigrationDiagnostics.SchemaParse.Id, MigrationDiagnostics.Fingerprint.Id, MigrationDiagnostics.SpecificWrite.Id, MigrationDiagnostics.SpecificRead.Id,
+        MigrationDiagnostics.FileWriter.Id);
 
     /// <inheritdoc/>
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
@@ -51,6 +54,7 @@ public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
                 "AVROMIG002" => Fingerprint(invocation),
                 "AVROMIG003" => SpecificWrite(invocation, model, symbols, context.CancellationToken),
                 "AVROMIG004" => SpecificRead(invocation, model, symbols, context.CancellationToken),
+                "AVROMIG005" => FileWriter(invocation, model, symbols, context.CancellationToken),
                 _ => null,
             };
             if (rewrite is not null)
@@ -185,6 +189,167 @@ public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
             invocation,
             generator.InvocationExpression(generator.MemberAccessExpression(Type(generator, type, addImport: false), "FromAvroBytes"), bytes).WithTriviaFrom(invocation));
     }
+
+    // using var writer = DataFileWriter<T>.OpenWriter(new SpecificDatumWriter<T>(T._SCHEMA), stream[, codec][, leaveOpen]);
+    // → using var writer = AvroFileWriter.Create<T>(stream, T.AvroSharpSchema, T.Write[, options]); and Append → Write,
+    // Close → Dispose. Only when the writer is a local that is used for nothing else, and the codec is null or deflate.
+    private static Rewrite? FileWriter(InvocationExpressionSyntax invocation, SemanticModel model, ApacheAvroSymbols symbols, CancellationToken cancellationToken)
+    {
+        if (model.GetOperation(invocation, cancellationToken) is not Microsoft.CodeAnalysis.Operations.IInvocationOperation { TargetMethod.ContainingType.TypeArguments: [var type] } operation
+            || invocation.Parent is not EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }
+            || declarator.Parent is not VariableDeclarationSyntax { Variables.Count: 1 } declaration
+            || model.GetDeclaredSymbol(declarator, cancellationToken) is not ILocalSymbol local
+            || SchemaProperty(type) is not { } schemaProperty
+            || OpenWriterArguments(operation, type, model, symbols, cancellationToken) is not { } arguments
+            || WriterCalls(declarator, local, model, cancellationToken) is not { } calls)
+        {
+            return null;
+        }
+
+        return (root, generator) =>
+        {
+            var replacements = new System.Collections.Generic.Dictionary<SyntaxNode, SyntaxNode>
+            {
+                [invocation] = CreateFileWriter(generator, symbols.Compilation, type, schemaProperty, arguments).WithTriviaFrom(invocation),
+            };
+            if (!declaration.Type.IsVar)
+            {
+                var fileWriter = symbols.Compilation.GetTypeByMetadataName("AvroSharp.Containers.AvroFileWriter`1")!.Construct(type);
+                // Its namespace's using comes with AvroFileWriter.Create, and this one would also add the generated type's.
+                replacements[declaration.Type] = Type(generator, fileWriter, addImport: false).WithTriviaFrom(declaration.Type);
+            }
+
+            foreach (var call in calls)
+            {
+                var name = ((MemberAccessExpressionSyntax)call.Parent!).Name;
+                if (name.Identifier.ValueText switch { "Append" => "Write", "Close" => "Dispose", _ => null } is { } renamed)
+                {
+                    replacements[name] = SyntaxFactory.IdentifierName(renamed).WithTriviaFrom(name);
+                }
+            }
+
+            return root.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]);
+        };
+    }
+
+    // OpenWriter's stream, codec (null for the default) and leaveOpen (null for the default), when its datum writer is
+    // new SpecificDatumWriter<T>(T._SCHEMA) and its codec null or deflate.
+    private static (ExpressionSyntax Stream, string? Codec, ExpressionSyntax? LeaveOpen)? OpenWriterArguments(
+        Microsoft.CodeAnalysis.Operations.IInvocationOperation operation, ITypeSymbol type, SemanticModel model, ApacheAvroSymbols symbols, CancellationToken cancellationToken)
+    {
+        ExpressionSyntax? stream = null;
+        ExpressionSyntax? leaveOpen = null;
+        string? codec = null;
+        foreach (var argument in operation.Arguments)
+        {
+            var given = argument.ArgumentKind != Microsoft.CodeAnalysis.Operations.ArgumentKind.DefaultValue;
+            var syntax = (argument.Syntax as ArgumentSyntax)?.Expression;
+            switch (argument.Parameter?.Name)
+            {
+                case "writer" when syntax is BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [{ Expression: var schema }] } created
+                    && ApacheAvroSymbols.Is(model.GetTypeInfo(created, cancellationToken).Type, symbols.SpecificDatumWriter)
+                    && model.GetSymbolInfo(schema, cancellationToken).Symbol is IPropertySymbol { Name: "_SCHEMA" } property
+                    && SymbolEqualityComparer.Default.Equals(property.ContainingType, type):
+                    break;
+                case "outStream" when syntax is not null:
+                    stream = syntax;
+                    break;
+                case "codec" when !given:
+                    break;
+                case "codec" when CodecName(syntax, model, symbols, cancellationToken) is { } name:
+                    codec = name;
+                    break;
+                case "leaveOpen" when !given:
+                    break;
+                case "leaveOpen" when syntax is not null:
+                    leaveOpen = syntax;
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return stream is null ? null : (stream, codec, leaveOpen);
+    }
+
+    // Every use of the writer, when each is a call of Append, Flush, Sync, Close or Dispose.
+    private static System.Collections.Generic.List<IdentifierNameSyntax>? WriterCalls(VariableDeclaratorSyntax declarator, ILocalSymbol local, SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (declarator.Ancestors().FirstOrDefault(node => node is BlockSyntax or CompilationUnitSyntax) is not { } scope)
+        {
+            return null;
+        }
+
+        var calls = new System.Collections.Generic.List<IdentifierNameSyntax>();
+        foreach (var name in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+        {
+            if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, local))
+            {
+                continue;
+            }
+
+            if (name.Parent is not MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax, Name.Identifier.ValueText: "Append" or "Flush" or "Sync" or "Close" or "Dispose" } access
+                || access.Expression != name)
+            {
+                return null;
+            }
+
+            calls.Add(name);
+        }
+
+        return calls;
+    }
+
+    // AvroFileWriter.Create<T>(stream, T.AvroSharpSchema, T.Write[, new AvroFileWriterOptions { Codec = ..., LeaveOpen = ... }])
+    private static SyntaxNode CreateFileWriter(SyntaxGenerator generator, Compilation compilation, ITypeSymbol type, string schemaProperty, (ExpressionSyntax Stream, string? Codec, ExpressionSyntax? LeaveOpen) arguments)
+    {
+        TypeSyntax Containers(string name) => (TypeSyntax)Type(generator, compilation.GetTypeByMetadataName("AvroSharp.Containers." + name)!);
+        var generated = (TypeSyntax)Type(generator, type, addImport: false);
+        var parameters = new System.Collections.Generic.List<SyntaxNode>
+        {
+            arguments.Stream.WithoutTrivia(),
+            generator.MemberAccessExpression(generated, schemaProperty),
+            generator.MemberAccessExpression(generated, "Write"),
+        };
+        var settings = new System.Collections.Generic.List<ExpressionSyntax>();
+        if (arguments.Codec is not null)
+        {
+            settings.Add(SyntaxFactory.AssignmentExpression(
+                SyntaxKind.SimpleAssignmentExpression,
+                SyntaxFactory.IdentifierName("Codec"),
+                (ExpressionSyntax)generator.MemberAccessExpression(Containers("AvroCodec"), arguments.Codec)));
+        }
+
+        if (arguments.LeaveOpen is not null)
+        {
+            settings.Add(SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, SyntaxFactory.IdentifierName("LeaveOpen"), arguments.LeaveOpen.WithoutTrivia()));
+        }
+
+        if (settings.Count > 0)
+        {
+            parameters.Add(SyntaxFactory.ObjectCreationExpression(Containers("AvroFileWriterOptions"))
+                .WithArgumentList(null)
+                .WithInitializer(SyntaxFactory.InitializerExpression(SyntaxKind.ObjectInitializerExpression, SyntaxFactory.SeparatedList(settings))));
+        }
+
+        var create = generator.MemberAccessExpression(Containers("AvroFileWriter"), generator.GenericName("Create", generated));
+        return generator.InvocationExpression(create, parameters).NormalizeWhitespace();
+    }
+
+    // AvroSharp's schema of a generated type: AvroSharpSchema in the Apache.Avro compatibility mode, else Schema.
+    private static string? SchemaProperty(ITypeSymbol type) =>
+        s_schemaProperties.FirstOrDefault(name => type.GetMembers(name).OfType<IPropertySymbol>().Any(property =>
+            property.IsStatic && string.Equals(property.Type.ToDisplayString(), "AvroSharp.Schemas.AvroSchema", System.StringComparison.Ordinal)));
+
+    // Codec.CreateCodec(Codec.Type.Null) or Codec.Type.Deflate: AvroSharp's codec of that name. The others are in
+    // AvroSharp.Codecs, which the project may not reference.
+    private static string? CodecName(ExpressionSyntax? codec, SemanticModel model, ApacheAvroSymbols symbols, CancellationToken cancellationToken) =>
+        codec is InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: var kind }] } create
+        && model.GetSymbolInfo(create, cancellationToken).Symbol is IMethodSymbol { Name: "CreateCodec" } method
+        && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.Codec)
+        && model.GetSymbolInfo(kind, cancellationToken).Symbol is IFieldSymbol { Name: "Null" or "Deflate" } field
+            ? field.Name
+            : null;
 
     // The creation of the reader: the receiver itself, or the initializer of a local that is not assigned again.
     private static BaseObjectCreationExpressionSyntax? ReaderCreation(ExpressionSyntax receiver, SemanticModel model, CancellationToken cancellationToken)
