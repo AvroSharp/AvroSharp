@@ -118,3 +118,6 @@ override AvroSharp.Schemas.AvroProtocol.ToString() -> string!
 override AvroSharp.Schemas.AvroProtocolMessage.ToString() -> string!
 static AvroSharp.Schemas.AvroProtocol.Parse(string! json, AvroSharp.Schemas.AvroSchemaParseOptions? options = null) -> AvroSharp.Schemas.AvroProtocol!
 static AvroSharp.Schemas.AvroProtocol.Parse(System.ReadOnlySpan<byte> utf8Json, AvroSharp.Schemas.AvroSchemaParseOptions? options = null) -> AvroSharp.Schemas.AvroProtocol!
+AvroSharp.Generic.GenericDatumWriterOptions.WriteBlockSizes.get -> bool
+AvroSharp.Generic.GenericDatumWriterOptions.WriteBlockSizes.init -> void
+AvroSharp.IO.AvroWriter.WriteSizedBlock(long count, scoped System.ReadOnlySpan<byte> encodedItems) -> void
