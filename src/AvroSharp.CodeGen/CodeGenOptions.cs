@@ -74,6 +74,14 @@ public sealed class CodeGenOptions
     public bool RequiredMembers { get; init; }
 
     /// <summary>
+    /// Gets whether the serializers write each array and map that has items as one block with its size in bytes, as
+    /// <c>GenericDatumWriterOptions.WriteBlockSizes</c> does in the generic model, so a reader whose schema leaves the
+    /// field out skips it without decoding it (#269). Writing costs a copy of each array's and map's encoding. Needs
+    /// C# 8 or later (<see cref="LanguageVersion"/>). Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool WriteBlockSizes { get; init; }
+
+    /// <summary>
     /// Gets what kind of C# type records become. Defaults to <see cref="CodeGenTypeKind.Class"/>;
     /// <see cref="CodeGenTypeKind.Record"/> needs C# 9 or later.
     /// </summary>

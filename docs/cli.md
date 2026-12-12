@@ -83,6 +83,7 @@ With `--flat`, all files go into the output folder, named by full name (`Generat
 | `--unsealed` | Records and fixed types are not `sealed`, so they can be derived from. |
 | `--collection-type list\|array\|readonlylist` | Avro arrays as `List<T>` (default), `T[]` or `IReadOnlyList<T>`. Not with `--apache-compatible`. |
 | `--union-types object\|struct` | Unions with more than one branch besides `null` as `object?` (default), or as a struct generated in the record with a case for each branch (see [union structs](code-generation.md#union-structs)). `--apache-compatible` keeps `object?`. |
+| `--write-block-sizes` | The serializers write each array and map with its size in bytes, so readers whose schema leaves it out skip it without decoding it. Writing costs a copy of each array's encoding. C# 8 or later. |
 | `--language-version <n>` | The major C# version the code may use (7 or later, default 14). 7 means C# 7.2 or later, and implies `--no-nullable`. With 11 or later, .NET 8+ targets also get [`IAvroSerializable<T>`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.IAvroSerializable-1.html). |
 
 Examples:

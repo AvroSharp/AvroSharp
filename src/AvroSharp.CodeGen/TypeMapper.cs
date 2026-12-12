@@ -203,6 +203,9 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <summary>Gets the major C# version the generated code may use.</summary>
     public int LanguageVersion => options.LanguageVersion;
 
+    /// <summary>Gets whether arrays and maps are written with their sizes (<see cref="CodeGenOptions.WriteBlockSizes"/>).</summary>
+    public bool WriteBlockSizes => options.WriteBlockSizes;
+
     /// <summary>Gets whether a field is a <c>required</c> member (<see cref="CodeGenOptions.RequiredMembers"/>): it has no schema default.</summary>
     public bool IsRequired(RecordField field) => options.RequiredMembers && options.LanguageVersion >= 11 && !field.HasDefaultValue;
 

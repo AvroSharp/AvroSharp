@@ -121,3 +121,9 @@ static AvroSharp.Schemas.AvroProtocol.Parse(System.ReadOnlySpan<byte> utf8Json, 
 AvroSharp.Generic.GenericDatumWriterOptions.WriteBlockSizes.get -> bool
 AvroSharp.Generic.GenericDatumWriterOptions.WriteBlockSizes.init -> void
 AvroSharp.IO.AvroWriter.WriteSizedBlock(long count, scoped System.ReadOnlySpan<byte> encodedItems) -> void
+AvroSharp.Serialization.Generated.AvroSizedBlock
+AvroSharp.Serialization.Generated.AvroSizedBlock.AvroSizedBlock() -> void
+AvroSharp.Serialization.Generated.AvroSizedBlock.CreateWriter() -> AvroSharp.IO.AvroWriter
+AvroSharp.Serialization.Generated.AvroSizedBlock.Dispose() -> void
+AvroSharp.Serialization.Generated.AvroSizedBlock.WriteTo(ref AvroSharp.IO.AvroWriter writer, ref AvroSharp.IO.AvroWriter inner) -> void
+static AvroSharp.Serialization.Generated.AvroSizedBlock.Rent() -> AvroSharp.Serialization.Generated.AvroSizedBlock

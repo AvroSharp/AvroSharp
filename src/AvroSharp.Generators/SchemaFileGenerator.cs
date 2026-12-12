@@ -152,6 +152,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         SealedTypes = settings.SealedTypes,
         CollectionType = settings.Collections,
         UnionTypes = settings.Unions,
+        WriteBlockSizes = settings.BlockSizes,
     };
 
     /// <summary>Reports the diagnostics and, when the project can compile it, adds the generated code.</summary>

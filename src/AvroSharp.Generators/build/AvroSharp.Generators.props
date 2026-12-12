@@ -17,6 +17,7 @@
     <CompilerVisibleProperty Include="AvroSharpSealedTypes" />
     <CompilerVisibleProperty Include="AvroSharpCollectionType" />
     <CompilerVisibleProperty Include="AvroSharpUnionTypes" />
+    <CompilerVisibleProperty Include="AvroSharpWriteBlockSizes" />
   </ItemGroup>
 
   <!-- The same settings per schema file, as AdditionalFiles metadata, which override the project's (#18). -->

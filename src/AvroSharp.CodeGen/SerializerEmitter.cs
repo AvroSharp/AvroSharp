@@ -106,6 +106,9 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
             case FixedSchema:
                 w.Line($"writer.WriteFixed({(notNull ? expression : "(" + NotNull(expression, field) + ")")}.Value);");
                 break;
+            case ArraySchema or MapSchema when types.WriteBlockSizes:
+                WriteSized(w, schema, expression, field, notNull);
+                break;
             case ArraySchema array:
                 WriteArray(w, array, expression, field, notNull);
                 break;
@@ -219,6 +222,30 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         AvroSchemaType.Double => "DoubleList",
         _ => null,
     };
+
+    // An array or map with its size (#269): written as usual, by a static local function whose writer is a buffer's,
+    // then written again as one sized block. The function's writer and depth shadow the method's (C# 8).
+    private void WriteSized(CodeWriter w, AvroSchema schema, string expression, string field, bool notNull)
+    {
+        var n = _next++;
+        w.Open();
+        w.Line($"using var block{n} = global::AvroSharp.Serialization.Generated.AvroSizedBlock.Rent();");
+        w.Line($"var inner{n} = block{n}.CreateWriter();");
+        w.Line($"WriteSized{n}(ref inner{n}, {expression}, depth);");
+        w.Line($"block{n}.WriteTo(ref writer, ref inner{n});");
+        w.Open($"static void WriteSized{n}(ref global::AvroSharp.IO.AvroWriter writer, {types.Nullable(types.TypeOf(schema))} items, int depth)");
+        if (schema is ArraySchema array)
+        {
+            WriteArray(w, array, "items", field, notNull);
+        }
+        else
+        {
+            WriteMap(w, (MapSchema)schema, "items", field, notNull);
+        }
+
+        w.Close();
+        w.Close();
+    }
 
     private void WriteArray(CodeWriter w, ArraySchema array, string expression, string field, bool notNull)
     {
