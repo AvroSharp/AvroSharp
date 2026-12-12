@@ -219,9 +219,8 @@ public sealed class ApacheAvroMigrationCodeFixProvider : CodeFixProvider
                 replacements[declaration.Type] = Type(generator, fileWriter, addImport: false).WithTriviaFrom(declaration.Type);
             }
 
-            foreach (var call in calls)
+            foreach (var name in calls.Select(call => ((MemberAccessExpressionSyntax)call.Parent!).Name))
             {
-                var name = ((MemberAccessExpressionSyntax)call.Parent!).Name;
                 if (name.Identifier.ValueText switch { "Append" => "Write", "Close" => "Dispose", _ => null } is { } renamed)
                 {
                     replacements[name] = SyntaxFactory.IdentifierName(renamed).WithTriviaFrom(name);

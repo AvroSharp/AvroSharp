@@ -7,7 +7,11 @@ namespace AvroSharp.Migration.Tests;
 /// <summary>The migration rules AVROMIG001 to AVROMIG004 and their code fixes (#151).</summary>
 public class MigrationTests
 {
+    private const string SampleJson = """{"type":"record","name":"User","namespace":"sample","fields":[{"name":"name","type":"string"},{"name":"age","type":"int"},{"name":"emails","type":{"type":"array","items":"string"}}]}""";
+
     // The usual Apache.Avro code around a generated type: it must build and give the same results after the fixes.
+    // Its type is in a namespace of its own: Apache.Avro's specific reader finds types by name in every assembly of
+    // the process, and takes the first. So no other test's assembly has a sample.User, and the original runs first.
     private const string Sample = $$""""
         using System;
         using System.IO;
@@ -16,20 +20,20 @@ public class MigrationTests
 
         public static class Probe
         {
-            private const string Json = """{{MigrationHarness.UserJson}}""";
+            private const string Json = """{{SampleJson}}""";
 
             public static string Run()
             {
                 var schema = Schema.Parse(Json);
                 long fingerprint = SchemaNormalization.ParsingFingerprint64(schema);
 
-                var user = new migration.User { name = "Ada", age = 36, emails = new System.Collections.Generic.List<string> { "ada@example.com" } };
+                var user = new sample.User { name = "Ada", age = 36, emails = new System.Collections.Generic.List<string> { "ada@example.com" } };
                 using var output = new MemoryStream();
-                var writer = new SpecificDatumWriter<migration.User>(migration.User._SCHEMA);
+                var writer = new SpecificDatumWriter<sample.User>(sample.User._SCHEMA);
                 writer.Write(user, new Avro.IO.BinaryEncoder(output));
                 var bytes = output.ToArray();
 
-                var reader = new SpecificDatumReader<migration.User>(migration.User._SCHEMA, migration.User._SCHEMA);
+                var reader = new SpecificDatumReader<sample.User>(sample.User._SCHEMA, sample.User._SCHEMA);
                 var back = reader.Read(null!, new Avro.IO.BinaryDecoder(new MemoryStream(bytes)));
                 return $"{fingerprint} {Convert.ToBase64String(bytes)} {back.name} {back.age} {string.Join(",", back.emails)}";
             }
@@ -39,7 +43,7 @@ public class MigrationTests
     [Test]
     public async Task TheSample_IsFound()
     {
-        var diagnostics = await MigrationHarness.DiagnosticsAsync(MigrationHarness.Document(Sample));
+        var diagnostics = await MigrationHarness.DiagnosticsAsync(MigrationHarness.Document(Sample, userNamespace: "sample"));
 
         await Assert.That(string.Join(" ", diagnostics.Select(d => d.Id + "@" + d.Location.GetLineSpan().StartLinePosition.Line))).IsEqualTo("AVROMIG001@11 AVROMIG002@12 AVROMIG003@17 AVROMIG004@21");
     }
@@ -47,7 +51,8 @@ public class MigrationTests
     [Test]
     public async Task TheSample_BuildsAndRunsTheSame_AfterTheFixes()
     {
-        var original = MigrationHarness.Document(Sample);
+        var original = MigrationHarness.Document(Sample, userNamespace: "sample");
+        var originalOutput = await MigrationHarness.RunAsync(original);
         var fixedDocument = await MigrationHarness.FixAllAsync(original);
         var text = await MigrationHarness.TextAsync(fixedDocument);
 
@@ -56,9 +61,9 @@ public class MigrationTests
         await Assert.That(text).Contains("long fingerprint = schema.Fingerprint64;");
         await Assert.That(text).Contains("var avroBytes = user.ToAvroBytes();");
         await Assert.That(text).Contains("output.Write(avroBytes, 0, avroBytes.Length);");
-        await Assert.That(text).Contains("var back = migration.User.FromAvroBytes(bytes);");
+        await Assert.That(text).Contains("var back = sample.User.FromAvroBytes(bytes);");
         await Assert.That(text).Contains("using AvroSharp.Schemas;");
-        await Assert.That(await MigrationHarness.RunAsync(fixedDocument)).IsEqualTo(await MigrationHarness.RunAsync(original));
+        await Assert.That(await MigrationHarness.RunAsync(fixedDocument)).IsEqualTo(originalOutput);
     }
 
     [Test]
