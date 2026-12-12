@@ -396,6 +396,11 @@ public static class CSharpCodeGenerator
             throw new ArgumentException($"Record types need C# 9 or later, and the language version is {options.LanguageVersion.ToString(CultureInfo.InvariantCulture)}.", nameof(options));
         }
 
+        if (options.WriteBlockSizes && options.LanguageVersion < 8)
+        {
+            throw new ArgumentException($"WriteBlockSizes needs C# 8 or later, and the language version is {options.LanguageVersion.ToString(CultureInfo.InvariantCulture)}.", nameof(options));
+        }
+
         if (options.NullableAnnotations && options.LanguageVersion < 8)
         {
             throw new ArgumentException($"Nullable annotations need C# 8 or later, and the language version is {options.LanguageVersion.ToString(CultureInfo.InvariantCulture)}: set NullableAnnotations to false.", nameof(options));

@@ -117,6 +117,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         SealedTypes = SealedTypes ?? project.SealedTypes,
         CollectionType = Collections ?? project.CollectionType,
         UnionTypes = Unions ?? project.UnionTypes,
+        WriteBlockSizes = project.WriteBlockSizes,
     };
 
     public bool Equals(FileSettings? other) =>

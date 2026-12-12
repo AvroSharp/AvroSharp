@@ -83,6 +83,11 @@ internal sealed class GenOptions
         Description = "Make record fields without a schema default 'required' members, on .NET 7 and later with C# 11 or later, so the compiler checks that new sets them.",
     };
 
+    private readonly Option<bool> _writeBlockSizes = new("--write-block-sizes")
+    {
+        Description = "Write each array and map with its size in bytes, so readers whose schema leaves it out skip it without decoding it. Writing costs a copy of each array's encoding. Needs C# 8 or later.",
+    };
+
     private readonly Option<string> _typeKind = new("--type-kind")
     {
         Description = "What records become: class (default), or record, a C# record class with value equality (C# 9 or later).",
@@ -133,7 +138,7 @@ internal sealed class GenOptions
 
     public void AddTo(Command command)
     {
-        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _namedConverters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType, _unionTypes })
+        foreach (var option in new Option[] { _namespace, _namespaceMap, _typeOverrides, _converters, _namedConverters, _logicalTypes, _propertyNames, _apache, _noNullable, _noDateOnly, _languageVersion, _requiredMembers, _typeKind, _accessibility, _unsealed, _collectionType, _unionTypes, _writeBlockSizes })
         {
             command.Options.Add(option);
         }
@@ -154,6 +159,11 @@ internal sealed class GenOptions
             if (result.GetValue(_requiredMembers) && result.GetValue(_languageVersion) is > 0 and < 11)
             {
                 result.AddError("--required-members needs --language-version 11 or later.");
+            }
+
+            if (result.GetValue(_writeBlockSizes) && result.GetValue(_languageVersion) is > 0 and < 8)
+            {
+                result.AddError("--write-block-sizes needs --language-version 8 or later.");
             }
 
             if (string.Equals(result.GetValue(_typeKind), "record", StringComparison.Ordinal) && result.GetValue(_languageVersion) is > 0 and < 9)
@@ -285,6 +295,7 @@ internal sealed class GenOptions
         TargetHasDateOnly = !result.GetValue(_noDateOnly),
         LanguageVersion = result.GetValue(_languageVersion),
         RequiredMembers = result.GetValue(_requiredMembers),
+        WriteBlockSizes = result.GetValue(_writeBlockSizes),
         TypeKind = string.Equals(result.GetValue(_typeKind), "record", StringComparison.Ordinal) ? CodeGenTypeKind.Record : CodeGenTypeKind.Class,
         Accessibility = string.Equals(result.GetValue(_accessibility), "internal", StringComparison.Ordinal) ? CodeGenAccessibility.Internal : CodeGenAccessibility.Public,
         SealedTypes = !result.GetValue(_unsealed),

@@ -124,6 +124,7 @@ Set these in the project file (or a `Directory.Build.props`). Each one has the s
 | `AvroSharpCollectionType` | `list`, `array`, `readonlylist` | The C# type of Avro arrays, nested ones too (`--collection-type`): `List<T>` (the default), `T[]` or `IReadOnlyList<T>`. Readers fill a list and copy it to an array once complete, and only reuse a record's `List<T>` (`ReadFrom`). Writers take a `List<T>` or an array from its memory. Not with `AvroSharpApacheCompatible`, whose readers put lists into the fields. |
 | `AvroSharpUnionTypes` | `object`, `struct` | The C# type of unions with more than one branch besides `null` (`--union-types`): `object?` (the default), or a struct generated in the record, with a case for each branch (see [union structs](#union-structs)). `AvroSharpApacheCompatible` keeps `object?`. |
 | `AvroSharpSealedTypes` | `true`, `false` | `false` leaves records and fixed types unsealed (`--unsealed`), so you can derive from them. Readers still create the generated type, and writers write only its fields. |
+| `AvroSharpWriteBlockSizes` | `true`, `false` | `true` makes the serializers write each array and map that has items as one block with its size in bytes (`--write-block-sizes`), as `GenericDatumWriterOptions.WriteBlockSizes` does, so a reader whose schema leaves the field out skips it without decoding it. Writing costs a copy of each array's and map's encoding. Readers take either encoding whatever this is. Needs C# 8. A project's setting only. |
 
 ```xml
 <PropertyGroup>
