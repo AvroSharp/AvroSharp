@@ -250,6 +250,26 @@ public ref struct AvroWriter
     public void WriteBlockEnd() => WriteVarint32(0);
 
     /// <summary>
+    /// Writes an array or map block with its size in bytes: the negated item count, the size, then
+    /// <paramref name="encodedItems"/>, the items already encoded. A reader that doesn't need the items skips the
+    /// block without decoding them (<see cref="AvroReader.ReadBlockCount(out long)"/>). Follow it with more blocks,
+    /// then <see cref="WriteBlockEnd"/>.
+    /// </summary>
+    /// <param name="count">The number of items in the block; must be positive.</param>
+    /// <param name="encodedItems">The items' encoding.</param>
+    public void WriteSizedBlock(long count, scoped ReadOnlySpan<byte> encodedItems)
+    {
+        if (count <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count), count, "A block count must be positive; use WriteBlockEnd to end an array or map.");
+        }
+
+        WriteLong(-count);
+        WriteLong(encodedItems.Length);
+        WriteRaw(encodedItems);
+    }
+
+    /// <summary>
     /// Writes <c>boolean</c> array items as a single copy, since each item is one byte in memory and on the wire.
     /// </summary>
     /// <param name="values">The items; write the block count first.</param>

@@ -9,10 +9,9 @@ using RecordSchema = AvroSharp.Schemas.RecordSchema;
 namespace AvroSharp.Benchmarks;
 
 /// <summary>
-/// #269's open question, measured before anything is built: how much faster does a reader whose schema drops an
-/// array field read the record when the array was written in sized blocks (a negative count and a byte size, as Java's
-/// BlockingBinaryEncoder writes them), which it skips without decoding, than when it was written with plain counts?
-/// The sized encoding is made here by hand from the plain one; AvroSharp has no writer for it yet.
+/// Arrays written with their sizes (#269, GenericDatumWriterOptions.WriteBlockSizes): how much faster a reader whose
+/// schema drops the array field reads the record, since it skips the sized block without decoding it; what a sized
+/// block costs a reader that wants the items; and what writing the sizes costs.
 /// </summary>
 [MemoryDiagnoser]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
@@ -33,6 +32,9 @@ public class BlockSkipBenchmarks
         {"type":"record","name":"Event","namespace":"bench.blocks","fields":[{"name":"id","type":"long"},{"name":"source","type":"string"}]}
         """;
 
+    private GenericDatumWriter _plainWriter = null!;
+    private GenericDatumWriter _sizedWriter = null!;
+    private AvroValue _value;
     private GenericDatumReader _projection = null!;
     private GenericDatumReader _full = null!;
     private byte[] _plain = [];
@@ -56,12 +58,15 @@ public class BlockSkipBenchmarks
 
         const long Id = 1_234_567;
         const string Source = "checkout";
-        _plain = GenericDatumWriter.Create(writer).WriteToArray(new GenericRecord(writer)
+        _value = new GenericRecord(writer)
         {
             ["id"] = Id,
             ["items"] = AvroValue.FromArray(items),
             ["source"] = Source,
-        });
+        };
+        _plainWriter = GenericDatumWriter.Create(writer);
+        _sizedWriter = GenericDatumWriter.Create(writer, new GenericDatumWriterOptions { WriteBlockSizes = true });
+        _plain = _plainWriter.WriteToArray(_value);
 
         // The same record with the items in one sized block: id, -count, byte size, the items, 0, source.
         var itemWriter = GenericDatumWriter.Create(item);
@@ -81,7 +86,12 @@ public class BlockSkipBenchmarks
         _projection = GenericDatumReader.Create(writer, AvroSchema.Parse(Reader));
         _full = GenericDatumReader.Create(writer);
 
-        // Both encodings must read to the same values before their times mean anything.
+        // The writer's sized encoding is the one made by hand, and both encodings read to the same values.
+        if (!_sizedWriter.WriteToArray(_value).AsSpan().SequenceEqual(_sized))
+        {
+            throw new InvalidOperationException("The sized writer's encoding is not the expected one.");
+        }
+
         var reader = AvroSchema.Parse(Reader);
         var projected = GenericDatumWriter.Create(reader).WriteToArray(_projection.Read(_plain));
         if (!projected.AsSpan().SequenceEqual(GenericDatumWriter.Create(reader).WriteToArray(_projection.Read(_sized)))
@@ -107,4 +117,13 @@ public class BlockSkipBenchmarks
     [Benchmark]
     [BenchmarkCategory("Full")]
     public AvroValue Full_SizedBlocks() => _full.Read(_sized);
+
+    // Writing: the sizes cost a copy of each array's encoding.
+    [Benchmark(Baseline = true)]
+    [BenchmarkCategory("Write")]
+    public byte[] Write_PlainCounts() => _plainWriter.WriteToArray(_value);
+
+    [Benchmark]
+    [BenchmarkCategory("Write")]
+    public byte[] Write_SizedBlocks() => _sizedWriter.WriteToArray(_value);
 }

@@ -30,7 +30,7 @@ public sealed class GenericDatumWriter
     private GenericDatumWriter(AvroSchema schema, GenericDatumWriterOptions options)
     {
         Schema = schema;
-        _root = new Builder(options.MaxDepth).Build(schema);
+        _root = new Builder(options.MaxDepth, options.WriteBlockSizes).Build(schema);
     }
 
     /// <summary>Gets the schema values are written with.</summary>
@@ -130,7 +130,7 @@ public sealed class GenericDatumWriter
         public abstract void Write(ref AvroWriter writer, in AvroValue value, int depth);
     }
 
-    private sealed class Builder(int maxDepth)
+    private sealed class Builder(int maxDepth, bool blockSizes)
     {
         // Schemas compare by reference.
         private readonly Dictionary<RecordSchema, RecordNode> _records = [];
@@ -140,8 +140,8 @@ public sealed class GenericDatumWriter
             RecordSchema record => BuildRecord(record),
             EnumSchema enumSchema => new EnumNode(enumSchema),
             FixedSchema fixedSchema => new FixedNode(fixedSchema),
-            ArraySchema array => new ArrayNode(Build(array.Items)),
-            MapSchema map => new MapNode(Build(map.Values)),
+            ArraySchema array => Sized(new ArrayNode(Build(array.Items))),
+            MapSchema map => Sized(new MapNode(Build(map.Values))),
             UnionSchema union => new UnionNode(union, union.Branches.ConvertAll(Build)),
             _ => schema.Type switch
             {
@@ -155,6 +155,8 @@ public sealed class GenericDatumWriter
                 _ => new StringNode(schema),
             },
         };
+
+        private WriterNode Sized(WriterNode node) => blockSizes ? new SizedBlockNode(node) : node;
 
         private RecordNode BuildRecord(RecordSchema record)
         {
@@ -422,6 +424,60 @@ public sealed class GenericDatumWriter
             }
 
             writer.WriteBlockEnd();
+        }
+    }
+
+    /// <summary>
+    /// An array or map written with its size (<see cref="GenericDatumWriterOptions.WriteBlockSizes"/>): its node writes
+    /// the counted encoding into a buffer, which is written again as one sized block. Arrays and maps inside it are
+    /// sized first, so their bytes count in its size, as in Java's BlockingDirectBinaryEncoder.
+    /// </summary>
+    private sealed class SizedBlockNode(WriterNode node) : WriterNode
+    {
+        // Buffers kept for the next value: one per nesting level on each thread, up to this size each.
+        private const int KeptCapacity = 1 << 20;
+
+        [ThreadStatic]
+        private static Stack<PooledBufferWriter>? t_buffers;
+
+        public override void Write(ref AvroWriter writer, in AvroValue value, int depth)
+        {
+            var buffers = t_buffers ??= new Stack<PooledBufferWriter>();
+#pragma warning disable CA2000 // Returned to the thread's stack in finally, or disposed there when it grew large.
+            var buffer = buffers.Count > 0 ? buffers.Pop() : new PooledBufferWriter();
+#pragma warning restore CA2000
+            try
+            {
+                var inner = new AvroWriter(buffer);
+                node.Write(ref inner, value, depth);
+                inner.Flush();
+
+                // The counted encoding: a count and the items then a 0, or a lone 0 when there are no items.
+                var encoded = buffer.WrittenSpan;
+                var reader = new AvroReader(encoded);
+                var count = reader.ReadLong();
+                if (count == 0)
+                {
+                    writer.WriteBlockEnd();
+                    return;
+                }
+
+                var start = encoded.Length - (int)reader.BytesRemaining;
+                writer.WriteSizedBlock(count, encoded[start..^1]);
+                writer.WriteBlockEnd();
+            }
+            finally
+            {
+                if (buffer.Capacity > KeptCapacity)
+                {
+                    buffer.Dispose();
+                }
+                else
+                {
+                    buffer.Clear();
+                    buffers.Push(buffer);
+                }
+            }
         }
     }
 
