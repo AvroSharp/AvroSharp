@@ -442,41 +442,47 @@ public sealed class GenericDatumWriter
 
         public override void Write(ref AvroWriter writer, in AvroValue value, int depth)
         {
-            var buffers = t_buffers ??= new Stack<PooledBufferWriter>();
-#pragma warning disable CA2000 // Returned to the thread's stack in finally, or disposed there when it grew large.
-            var buffer = buffers.Count > 0 ? buffers.Pop() : new PooledBufferWriter();
-#pragma warning restore CA2000
-            try
-            {
-                var inner = new AvroWriter(buffer);
-                node.Write(ref inner, value, depth);
-                inner.Flush();
+            using var lease = BufferLease.Rent();
+            var buffer = lease.Buffer;
+            var inner = new AvroWriter(buffer);
+            node.Write(ref inner, value, depth);
+            inner.Flush();
 
-                // The counted encoding: a count and the items then a 0, or a lone 0 when there are no items.
-                var encoded = buffer.WrittenSpan;
-                var reader = new AvroReader(encoded);
-                var count = reader.ReadLong();
-                if (count == 0)
+            // The counted encoding: a count and the items then a 0, or a lone 0 when there are no items.
+            var encoded = buffer.WrittenSpan;
+            var reader = new AvroReader(encoded);
+            var count = reader.ReadLong();
+            if (count == 0)
+            {
+                writer.WriteBlockEnd();
+                return;
+            }
+
+            var start = encoded.Length - (int)reader.BytesRemaining;
+            writer.WriteSizedBlock(count, encoded[start..^1]);
+            writer.WriteBlockEnd();
+        }
+
+        /// <summary>A buffer of the thread's, given back when disposed: kept for the next value unless it grew large.</summary>
+        private readonly struct BufferLease : IDisposable
+        {
+            private BufferLease(PooledBufferWriter buffer) => Buffer = buffer;
+
+            public PooledBufferWriter Buffer { get; }
+
+            public static BufferLease Rent() =>
+                new(t_buffers is { Count: > 0 } buffers ? buffers.Pop() : new PooledBufferWriter());
+
+            public void Dispose()
+            {
+                if (Buffer.Capacity > KeptCapacity)
                 {
-                    writer.WriteBlockEnd();
+                    Buffer.Dispose();
                     return;
                 }
 
-                var start = encoded.Length - (int)reader.BytesRemaining;
-                writer.WriteSizedBlock(count, encoded[start..^1]);
-                writer.WriteBlockEnd();
-            }
-            finally
-            {
-                if (buffer.Capacity > KeptCapacity)
-                {
-                    buffer.Dispose();
-                }
-                else
-                {
-                    buffer.Clear();
-                    buffers.Push(buffer);
-                }
+                Buffer.Clear();
+                (t_buffers ??= new Stack<PooledBufferWriter>()).Push(Buffer);
             }
         }
     }
