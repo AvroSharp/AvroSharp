@@ -66,3 +66,27 @@ static AvroSharp.CodeGen.CSharpCodeGenerator.Generate(System.Collections.Generic
 static AvroSharp.CodeGen.CSharpCodeGenerator.Generate(System.Collections.Generic.IEnumerable<AvroSharp.Schemas.AvroSchema!>! schemas, AvroSharp.CodeGen.CodeGenOptions? options, System.Func<AvroSharp.Schemas.NamedSchema!, AvroSharp.CodeGen.CodeGenOptions?>? typeOptions) -> System.Collections.Generic.IReadOnlyList<AvroSharp.CodeGen.GeneratedSource!>!
 static AvroSharp.CodeGen.CodeGenOptions.Default.get -> AvroSharp.CodeGen.CodeGenOptions!
 static AvroSharp.CodeGen.SchemaFileSet.Parse(System.Collections.Generic.IEnumerable<(string! Path, string! Json)>! files, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> AvroSharp.CodeGen.SchemaFileSet!
+AvroSharp.CodeGen.CodeGenOptions.TypeOverrides.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+AvroSharp.CodeGen.CodeGenOptions.TypeOverrides.init -> void
+AvroSharp.CodeGen.CodeGenConverter
+AvroSharp.CodeGen.CodeGenConverter.AvroType.get -> string?
+AvroSharp.CodeGen.CodeGenConverter.AvroType.init -> void
+AvroSharp.CodeGen.CodeGenConverter.CodeGenConverter(string! converter, string! valueType) -> void
+AvroSharp.CodeGen.CodeGenConverter.Converter.get -> string!
+AvroSharp.CodeGen.CodeGenConverter.ValueType.get -> string!
+AvroSharp.CodeGen.CodeGenConverter.ValueTypeIsStruct.get -> bool
+AvroSharp.CodeGen.CodeGenConverter.ValueTypeIsStruct.init -> void
+AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AvroSharp.CodeGen.CodeGenConverter!>?
+AvroSharp.CodeGen.CodeGenOptions.LogicalTypeConverters.init -> void
+AvroSharp.CodeGen.CodeGenOptions.Converters.get -> System.Collections.Generic.IReadOnlyList<AvroSharp.CodeGen.CodeGenConverter!>?
+AvroSharp.CodeGen.CodeGenOptions.Converters.init -> void
+AvroSharp.CodeGen.LogicalTypeMapping.Extended = 2 -> AvroSharp.CodeGen.LogicalTypeMapping
+AvroSharp.CodeGen.CodeGenOptions.UnionTypes.get -> AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.CodeGenOptions.UnionTypes.init -> void
+AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.CodeGenUnionType.Object = 0 -> AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.CodeGenUnionType.Struct = 1 -> AvroSharp.CodeGen.CodeGenUnionType
+AvroSharp.CodeGen.SchemaFileSet.Warnings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>!
+static AvroSharp.CodeGen.SchemaFileSet.Parse(System.Collections.Generic.IEnumerable<(string! Path, string! Text)>! files, System.Func<string!, string?>? readFile, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> AvroSharp.CodeGen.SchemaFileSet!
+AvroSharp.CodeGen.CodeGenOptions.WriteBlockSizes.get -> bool
+AvroSharp.CodeGen.CodeGenOptions.WriteBlockSizes.init -> void

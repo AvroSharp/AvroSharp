@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
+Features from a review against Apache Avro and avro-rs: type overrides, converters for logical types, union structs, class hierarchies, Avro protocols and IDL (the new AvroSharp.Idl package), sized array and map blocks, and the migration from Apache.Avro (the new AvroSharp.Migration package and `avrosharp migrate`). Also a System.Text.Json security update on .NET Standard.
+
+### Deprecated
+- **net8.0 builds:** this is the last release with them. .NET 8 left Microsoft's support on 2026-11-10, and 1.4.0 drops the net8.0 builds of every package (#295). On .NET 8, NuGet then picks the netstandard2.1 build: it works the same, without the SIMD and hardware-intrinsics paths of the .NET builds. The `avrosharp` tool will need .NET 10 or later.
+
 ### Added
 - **AvroSharp.Generators, AvroSharp.CodeGen and AvroSharp.Tool:** type overrides (#18): an existing C# type for a record of the schema files, instead of a generated one. Examples are a type generated in a shared contracts project, or a class marked `[AvroSerializable]`. Set it with `AvroSharpTypeOverrides` (`com.acme.Address=Acme.Contracts.Address`), `CodeGenOptions.TypeOverrides` or `avrosharp gen --type-override`. The record isn't generated, and neither are types that only it uses. Generated code reads and writes it through the type's static `Schema`, `Write` and `Read`, and checks on first use that the type's schema has the record's Parsing Canonical Form (`AvroGeneratedCode.CheckTypeOverride`). Not with the Apache.Avro compatibility mode. See [docs/code-generation.md](docs/code-generation.md#existing-types-for-records-type-overrides).
 - **AvroSharp, AvroSharp.Generators, AvroSharp.CodeGen and AvroSharp.Tool:** converters for logical types (#268, #119). Every value of a logical type is read and written as a C# type of yours through `IAvroConverter<TValue, TAvro>`, a struct that the generated code calls without allocating. The logical type may be one of your own (`iso-country`) or one of the specification's, whose built-in mapping the converter replaces. Set it with `AvroSharpLogicalTypeConverters` (`iso-country=Acme.CountryConverter`), `CodeGenOptions.LogicalTypeConverters` or `avrosharp gen --logical-type-converter`. Not with the Apache.Avro compatibility mode. See [docs/code-generation.md](docs/code-generation.md#converters-for-logical-types).
@@ -37,6 +44,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - **AvroSharp:** a `float` or `double` field's default may be the string `"NaN"`, `"Infinity"` or `"-Infinity"`, as Java writes these defaults and as the JSON encoding writes these values (#174). The parser used to reject them, as Java's parser does, although reading them as defaults already worked.
+- The `avrosharp` tool uses System.CommandLine 3.0.1.
 
 ## [1.2.0] - 2026-11-30
 
@@ -489,6 +497,7 @@ Packages: `AvroSharp`, `AvroSharp.Codecs`, `AvroSharp.CodeGen` and `AvroSharp.Ge
 - Invalid UTF-8 inside a JSON string (schema JSON or JSON data) raised `InvalidOperationException` instead of `AvroSchemaException`/`AvroDataException`. Found by the fuzz smoke test.
 
 [Unreleased]: https://github.com/AvroSharp/AvroSharp/compare/v1.2.0...HEAD
+[1.3.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/AvroSharp/AvroSharp/compare/v1.0.0...v1.0.1
