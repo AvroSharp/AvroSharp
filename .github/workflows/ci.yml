@@ -26,6 +26,10 @@ jobs:
     # A green run takes 5 to 15 minutes. A hung test host (#183: a test waited for a cancellation that never came) ran
     # until GitHub's 6-hour limit.
     timeout-minutes: 45
+    # The tests' net8.0 builds run on ubuntu-latest only: .NET 8 is out of support, but the packages keep their net8.0
+    # builds until 2.0 (#295). MSBuild reads the variable as a property (build/TargetFrameworks.props).
+    env:
+      AvroSharpTestNet8: ${{ matrix.os == 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
