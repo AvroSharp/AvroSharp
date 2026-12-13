@@ -62,8 +62,55 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Kafka Server started"))
             .Build();
 
-        // As Karapace's own compose file (container/compose.yml) starts the registry, without TLS and telemetry.
-        _karapace = new ContainerBuilder("ghcr.io/aiven-open/karapace:6.2.4")
+        await _network.CreateAsync().ConfigureAwait(false);
+        await _kafka.StartAsync().ConfigureAwait(false);
+        await StartKarapaceAsync().ConfigureAwait(false);
+        await UntilPrimaryAsync().ConfigureAwait(false);
+    }
+
+    // Now and then on CI, Karapace exits with code 1 while it starts, before any test runs: one target framework's
+    // fixture of three, which start at once (#297). Its log says why, and a new container is started, up to three.
+    private async Task StartKarapaceAsync()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            _karapace = BuildKarapace();
+            try
+            {
+                await _karapace.StartAsync().ConfigureAwait(false);
+                return;
+            }
+            catch (Exception e)
+            {
+                await Console.Error.WriteLineAsync($"Karapace didn't start (attempt {attempt} of 3): {e.Message}{Environment.NewLine}{await LogsAsync(_karapace).ConfigureAwait(false)}").ConfigureAwait(false);
+                if (attempt == 3)
+                {
+                    throw;
+                }
+
+                await _karapace.DisposeAsync().ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt)).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // The container's output, or why there is none: it may not have been created (an image that didn't pull).
+    private static async Task<string> LogsAsync(IContainer container)
+    {
+        try
+        {
+            var (stdout, stderr) = await container.GetLogsAsync().ConfigureAwait(false);
+            return stdout + stderr;
+        }
+        catch (InvalidOperationException e)
+        {
+            return $"(no log: {e.Message})";
+        }
+    }
+
+    // As Karapace's own compose file (container/compose.yml) starts the registry, without TLS and telemetry.
+    private IContainer BuildKarapace() =>
+        new ContainerBuilder("ghcr.io/aiven-open/karapace:6.2.4")
             .WithNetwork(_network)
             .WithNetworkAliases("karapace")
             .WithEntrypoint("python3", "-m", "karapace")
@@ -82,12 +129,6 @@ public sealed class KarapaceFixture : IAsyncInitializer, IAsyncDisposable
             .WithPortBinding(8081, assignRandomHostPort: true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request.ForPort(8081).ForPath("/subjects")))
             .Build();
-
-        await _network.CreateAsync().ConfigureAwait(false);
-        await _kafka.StartAsync().ConfigureAwait(false);
-        await _karapace.StartAsync().ConfigureAwait(false);
-        await UntilPrimaryAsync().ConfigureAwait(false);
-    }
 
     // Karapace answers reads before it has elected itself primary, and until then a registration fails with 50003
     // ("Error while forwarding the request to the master") or doesn't answer, so the tests start once one succeeds.
