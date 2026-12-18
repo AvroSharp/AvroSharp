@@ -33,6 +33,10 @@ updates:
       - dependency-name: "KafkaFlow*"
       - dependency-name: "Azure.Data.SchemaRegistry"
       - dependency-name: "AWSSDK.*"
+      # The source generator runs inside the consumer's compiler, so Roslyn can't be newer than the compiler of the
+      # oldest SDK we build with (global.json); a newer one fails with CS9057. Move it with the SDK.
+      - dependency-name: "Microsoft.CodeAnalysis.CSharp"
+      - dependency-name: "Microsoft.CodeAnalysis.CSharp.Workspaces"
 
   - package-ecosystem: github-actions
     directory: /
