@@ -22,15 +22,15 @@
   <ItemGroup>
     <PackageVersion Include="MinVer" Version="8.0.0" />
     <PackageVersion Include="Polyfill" Version="12.0.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.353" />
-    <PackageVersion Include="Roslynator.Analyzers" Version="5.0.1" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.358" />
+    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
     <!-- AvroSharp.Migration references 4.8.0 through VersionOverride, so it loads in the .NET 8 SDK. -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.13.0" />
   </ItemGroup>
 
   <!-- netstandard polyfills for shipped libraries -->
@@ -82,7 +82,7 @@
 
   <!-- Tests and benchmarks only; never referenced from src/ (enforced in Directory.Build.targets). -->
   <ItemGroup>
-    <PackageVersion Include="TUnit" Version="1.91.0" />
+    <PackageVersion Include="TUnit" Version="1.95.4" />
     <PackageVersion Include="CsCheck" Version="4.9.1" />
     <PackageVersion Include="Chr.Avro.Json" Version="10.13.1" />
     <PackageVersion Include="Chr.Avro.Confluent" Version="10.13.1" />
