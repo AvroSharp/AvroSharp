@@ -4,8 +4,9 @@ name: Fuzz
 # - coverage-guided fuzzing of every target in fuzz/AvroSharp.Fuzz with SharpFuzz and libFuzzer. Each target runs in
 #   its own job; its corpus is kept between runs in the Actions cache, and a crash fails the job and uploads the input
 #   that caused it. See fuzz/README.md for running a target locally.
-# - code generation for random schemas (#141): the property test PR CI runs on 100 schemas, on many more. A failure
-#   prints its seed; AVROSHARP_RANDOM_SCHEMA_SEED reproduces it locally.
+# - code generation for random schemas (#141): the property test PR CI runs on 100 schemas, on many more, in parallel
+#   shards that each draw their own random schemas. A failure prints its seed; AVROSHARP_RANDOM_SCHEMA_SEED reproduces
+#   it locally.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -15,8 +16,8 @@ on:
         description: Seconds per target
         default: '1800'
       batches:
-        description: Batches of 20 random schemas
-        default: '1500'
+        description: Batches of 20 random schemas, per shard
+        default: '500'
 
 permissions:
   contents: read
@@ -92,9 +93,13 @@ jobs:
           if-no-files-found: ignore
 
   random-schemas:
-    name: RandomSchemaCodeGen
+    name: RandomSchemaCodeGen (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7
@@ -112,7 +117,7 @@ jobs:
 
       - name: Generate, compile and round-trip random schemas
         env:
-          AVROSHARP_RANDOM_SCHEMA_BATCHES: ${{ inputs.batches || '1500' }}
+          AVROSHARP_RANDOM_SCHEMA_BATCHES: ${{ inputs.batches || '500' }}
           AVROSHARP_RANDOM_SCHEMA_FAILURES: ${{ runner.temp }}/random-schema-failure
         run: >
           dotnet run --project tests/AvroSharp.Generators.Tests -c Release --no-build -f net10.0 --
@@ -122,6 +127,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: random-schema-failure
+          name: random-schema-failure-${{ matrix.shard }}
           path: ${{ runner.temp }}/random-schema-failure/
           if-no-files-found: ignore
