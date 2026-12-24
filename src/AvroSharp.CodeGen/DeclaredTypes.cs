@@ -31,7 +31,8 @@ internal sealed record DeclaredRecord(RecordSchema Schema, string? Namespace, st
 /// <summary>What the declared members' types say that their schemas don't.</summary>
 /// <param name="Unions">The C# type of each union that a member gives a base class of its branches (#270).</param>
 /// <param name="Collections">The arrays that are not a <c>List&lt;T&gt;</c>, and the maps that are an <c>IReadOnlyDictionary</c> (<see cref="CodeGenCollectionType.ReadOnlyList"/>) (#305).</param>
-internal sealed record DeclaredMemberTypes(IReadOnlyDictionary<UnionSchema, string> Unions, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType> Collections);
+/// <param name="Entries">The arrays of key and value records that are dictionaries (#308).</param>
+internal sealed record DeclaredMemberTypes(IReadOnlyDictionary<UnionSchema, string> Unions, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType> Collections, IReadOnlyCollection<AvroSchema> Entries);
 
 /// <summary>A member whose type's fields are flattened into a <see cref="DeclaredRecord"/>.</summary>
 /// <param name="Path">The member, from the record, as <c>Audit</c> or <c>Audit.Inner</c>.</param>

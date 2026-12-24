@@ -40,11 +40,12 @@ internal sealed class SerializableTypeAnalyzer
     private const string ConverterAttribute = Attributes + "AvroConverterAttribute";
     private const string DerivedTypeAttribute = Attributes + "AvroDerivedTypeAttribute";
     private const string FlattenAttribute = Attributes + "AvroFlattenAttribute";
+    private const string EntriesAttribute = Attributes + "AvroEntriesAttribute";
 
     // The attributes that say how a member's value is written, which a flattened member has none of.
     private static readonly string[] s_valueAttributes =
     [
-        NameAttribute, AliasAttribute, DocAttribute, DefaultAttribute, DecimalAttribute, FixedAttribute, LogicalTypeAttribute, UnionAttribute, ConverterAttribute,
+        NameAttribute, AliasAttribute, DocAttribute, DefaultAttribute, DecimalAttribute, FixedAttribute, LogicalTypeAttribute, UnionAttribute, ConverterAttribute, EntriesAttribute,
     ];
 
     private const int CamelCase = 1;
@@ -145,13 +146,14 @@ internal sealed class SerializableTypeAnalyzer
         var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), QualifiedName(r.Type), r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened, Creation(r.Type), HasRequiredMembers(r.Type), Containers(r.Type))).ToList();
         var unionTypes = new Dictionary<UnionSchema, string>(new ReferenceComparer<UnionSchema>());
         var collections = new Dictionary<AvroSchema, CodeGenCollectionType>(new ReferenceComparer<AvroSchema>());
-        var memberTypes = new DeclaredMemberTypes(unionTypes, collections);
+        var entries = new List<AvroSchema>();
+        var memberTypes = new DeclaredMemberTypes(unionTypes, collections, entries);
         for (var i = 0; i < declared.Count; i++)
         {
             for (var j = 0; j < _records[i].Members.Count; j++)
             {
                 var member = _records[i].Members[j];
-                MapMemberTypes(MemberType(member), declared[i].Schema.Fields[j].Schema, Attribute(member, UnionAttribute) is not null, unionTypes, collections);
+                MapMemberTypes(MemberType(member), declared[i].Schema.Fields[j].Schema, Attribute(member, UnionAttribute) is not null, unionTypes, collections, entries);
             }
         }
 
@@ -217,8 +219,8 @@ internal sealed class SerializableTypeAnalyzer
 
     // The unions whose member type is a base class of the branches ([AvroDerivedType], or [AvroUnion] on a member that
     // is not an object), with that type: the member itself, nullable, or a list's or dictionary's values (#270). And the
-    // collections that are not a List<T> or a Dictionary<string, T> (#305).
-    private static void MapMemberTypes(ITypeSymbol type, AvroSchema schema, bool unionAttribute, Dictionary<UnionSchema, string> unionTypes, Dictionary<AvroSchema, CodeGenCollectionType> collections)
+    // collections that are not a List<T> or a Dictionary<string, T> (#305), and dictionaries with other keys (#308).
+    private static void MapMemberTypes(ITypeSymbol type, AvroSchema schema, bool unionAttribute, Dictionary<UnionSchema, string> unionTypes, Dictionary<AvroSchema, CodeGenCollectionType> collections, List<AvroSchema> entries)
     {
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
         {
@@ -243,7 +245,18 @@ internal sealed class SerializableTypeAnalyzer
             schema = branch;
         }
 
-        if (Collection(type) is not { } collection || collection.IsMap != schema is MapSchema || schema is not (ArraySchema or MapSchema))
+        if (Collection(type) is not { } collection || schema is not (ArraySchema or MapSchema))
+        {
+            return;
+        }
+
+        // An array for a dictionary: its entries, with the values in the second field.
+        var entry = collection.IsMap && schema is ArraySchema { Items: RecordSchema { Fields.Count: 2 } record } ? record : null;
+        if (entry is not null)
+        {
+            entries.Add(schema);
+        }
+        else if (collection.IsMap != schema is MapSchema)
         {
             return;
         }
@@ -253,7 +266,8 @@ internal sealed class SerializableTypeAnalyzer
             collections[schema] = collection.Kind;
         }
 
-        MapElementTypes(collection.Element, schema is ArraySchema array ? array.Items : ((MapSchema)schema).Values, unionTypes, collections);
+        var element = entry is not null ? entry.Fields[1].Schema : schema is ArraySchema array ? array.Items : ((MapSchema)schema).Values;
+        MapElementTypes(collection.Element, element, unionTypes, collections, entries);
     }
 
     /// <summary>A member's collection type: its values' type, and whether it is a map; <see langword="null"/> for another type.</summary>
@@ -274,7 +288,7 @@ internal sealed class SerializableTypeAnalyzer
         };
     }
 
-    private static void MapElementTypes(ITypeSymbol type, AvroSchema schema, Dictionary<UnionSchema, string> unionTypes, Dictionary<AvroSchema, CodeGenCollectionType> collections)
+    private static void MapElementTypes(ITypeSymbol type, AvroSchema schema, Dictionary<UnionSchema, string> unionTypes, Dictionary<AvroSchema, CodeGenCollectionType> collections, List<AvroSchema> entries)
     {
         if (schema is UnionSchema union && DerivedTypes(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)) is not null)
         {
@@ -282,7 +296,7 @@ internal sealed class SerializableTypeAnalyzer
             return;
         }
 
-        MapMemberTypes(type, schema, unionAttribute: false, unionTypes, collections);
+        MapMemberTypes(type, schema, unionAttribute: false, unionTypes, collections, entries);
     }
 
     private static void Collect(AvroSchema schema, Dictionary<string, RecordSchema> records)
@@ -840,7 +854,7 @@ internal sealed class SerializableTypeAnalyzer
             return;
         }
 
-        if (WriteCollection(type, member))
+        if (WriteCollection(type, member, attributes))
         {
             return;
         }
@@ -852,7 +866,7 @@ internal sealed class SerializableTypeAnalyzer
 
         Report(
             SerializableTypeDiagnostics.UnsupportedType,
-            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, int, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, their nullable forms, and object with [AvroUnion].",
+            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, int, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, dictionaries with other keys (with [AvroEntries]), their nullable forms, and object with [AvroUnion].",
             member);
         Json.WriteStringValue("null");
     }
@@ -1043,7 +1057,7 @@ internal sealed class SerializableTypeAnalyzer
         return false;
     }
 
-    private bool WriteCollection(ITypeSymbol type, ISymbol member)
+    private bool WriteCollection(ITypeSymbol type, ISymbol member, MemberAttributes? attributes)
     {
         if (Collection(type) is not { } collection)
         {
@@ -1052,7 +1066,17 @@ internal sealed class SerializableTypeAnalyzer
 
         if (collection.IsMap && type is INamedTypeSymbol { TypeArguments: [{ SpecialType: not SpecialType.System_String } key, _] })
         {
-            Report(SerializableTypeDiagnostics.UnsupportedType, $"{member.Name} is a dictionary with {key.ToDisplayString()} keys; Avro maps have string keys.", member);
+            if (attributes?.Entries is { } entries)
+            {
+                attributes.EntriesUsed = true;
+                WriteEntries(key, collection.Element, member, entries);
+                return true;
+            }
+
+            var hint = !IsEntryKey(key) ? string.Empty
+                : attributes is null ? " [AvroEntries] is for a member that is such a dictionary itself, not for one inside another collection."
+                : " Give the member [AvroEntries] to write an array of key and value records.";
+            Report(SerializableTypeDiagnostics.UnsupportedType, $"{member.Name} has a dictionary with {key.ToDisplayString()} keys; Avro maps have string keys.{hint}", member);
         }
 
         Json.WriteStartObject();
@@ -1061,6 +1085,55 @@ internal sealed class SerializableTypeAnalyzer
         WriteElement(collection.Element, member);
         Json.WriteEndObject();
         return true;
+    }
+
+    private static bool IsEntryKey(ITypeSymbol key) =>
+        key.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 || key.TypeKind == TypeKind.Enum || key.ToDisplayString() is "System.Guid" or "System.DateOnly";
+
+    /// <summary>A dictionary as an array of records of a key and a value (#308), as Java's reflection writes one.</summary>
+    private void WriteEntries(ITypeSymbol key, ITypeSymbol value, ISymbol member, AttributeData attribute)
+    {
+        if (!IsEntryKey(key))
+        {
+            Report(SerializableTypeDiagnostics.UnsupportedType, $"{member.Name} is a dictionary with {key.ToDisplayString()} keys; [AvroEntries] takes int, long, Guid, DateOnly and enum keys.", member);
+            Json.WriteStringValue("null");
+            return;
+        }
+
+        var type = member.ContainingType;
+        var name = Named<string>(attribute, "Name") ?? (Constructor<string>(Attribute(type, NameAttribute)) ?? type.Name) + member.Name + "Entry";
+        var ns = Named<string>(attribute, "Namespace") ?? CurrentNamespace(member);
+        Json.WriteStartObject();
+        Json.WriteString("type", "array");
+        Json.WritePropertyName("items");
+        if (Define(ns is null ? name : ns + "." + name, member, member))
+        {
+            CheckName(name, ns, member);
+            Json.WriteStartObject();
+            Json.WriteString("type", "record");
+            Json.WriteString("name", name);
+            Json.WriteString("namespace", ns ?? string.Empty);
+            Json.WriteStartArray("fields");
+            Json.WriteStartObject();
+            Json.WriteString("name", "key");
+            Json.WritePropertyName("type");
+
+            // The member's converter is for its values.
+            var converter = _memberConverter;
+            _memberConverter = null;
+            WriteElement(key, member);
+            _memberConverter = converter;
+            Json.WriteEndObject();
+            Json.WriteStartObject();
+            Json.WriteString("name", "value");
+            Json.WritePropertyName("type");
+            WriteElement(value, member);
+            Json.WriteEndObject();
+            Json.WriteEndArray();
+            Json.WriteEndObject();
+        }
+
+        Json.WriteEndObject();
     }
 
     /// <summary>An array's items or a map's values: nullable forms, but no member attributes.</summary>
@@ -1552,15 +1625,19 @@ internal sealed class SerializableTypeAnalyzer
 
         public AttributeData? LogicalType { get; } = Attribute(member, LogicalTypeAttribute);
 
+        public AttributeData? Entries { get; } = Attribute(member, EntriesAttribute);
+
         public bool DecimalUsed { get; set; }
 
         public bool FixedUsed { get; set; }
 
         public bool LogicalTypeUsed { get; set; }
 
+        public bool EntriesUsed { get; set; }
+
         public void ReportUnused(SerializableTypeAnalyzer analyzer)
         {
-            foreach (var (attribute, used, name) in new[] { (Decimal, DecimalUsed, "AvroDecimal"), (Fixed, FixedUsed, "AvroFixed"), (LogicalType, LogicalTypeUsed, "AvroLogicalType") })
+            foreach (var (attribute, used, name) in new[] { (Decimal, DecimalUsed, "AvroDecimal"), (Fixed, FixedUsed, "AvroFixed"), (LogicalType, LogicalTypeUsed, "AvroLogicalType"), (Entries, EntriesUsed, "AvroEntries") })
             {
                 if (attribute is not null && !used)
                 {

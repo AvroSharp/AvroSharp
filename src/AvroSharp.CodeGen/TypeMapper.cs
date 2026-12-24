@@ -12,7 +12,7 @@ namespace AvroSharp.CodeGen;
 /// <c>object?</c>, or to a struct generated in its record (<see cref="CodeGenUnionType.Struct"/>), which
 /// <see cref="RegisterUnions"/> names before the record's code is generated.
 /// </remarks>
-internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null)
+internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null, IReadOnlyCollection<AvroSchema>? declaredEntries = null)
 {
     private readonly UnionRegistry _registry = unions ?? new UnionRegistry();
     private Dictionary<UnionSchema, UnionStruct> Structs => _registry.Structs;
@@ -219,6 +219,10 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     public CodeGenCollectionType CollectionOf(AvroSchema schema) =>
         declaredCollections is not null && declaredCollections.TryGetValue(schema, out var declared) ? declared
         : schema is ArraySchema ? options.CollectionType : CodeGenCollectionType.List;
+
+    /// <summary>Gets the key and value record of an array that a declared member holds as a dictionary (#308), or <see langword="null"/>.</summary>
+    public RecordSchema? EntryOf(AvroSchema schema) =>
+        declaredEntries is not null && declaredEntries.Any(entries => ReferenceEquals(entries, schema)) ? (RecordSchema)((ArraySchema)schema).Items : null;
 
     /// <summary>The array a reader built, as the property's type: a <c>T[]</c> copies it.</summary>
     public string FromList(ArraySchema array, string list) => CollectionOf(array) == CodeGenCollectionType.Array ? list + ".ToArray()" : list;
@@ -573,16 +577,20 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
         };
     }
 
+    private string DictionaryOf(AvroSchema schema) =>
+        CollectionOf(schema) == CodeGenCollectionType.ReadOnlyList ? "global::System.Collections.Generic.IReadOnlyDictionary" : DictionaryType;
+
     private string UnderlyingType(AvroSchema schema) => schema switch
     {
         NamedSchema named => names.TypeName(named),
+        ArraySchema when EntryOf(schema) is { } entry => $"{DictionaryOf(schema)}<{TypeOf(entry.Fields[0].Schema)}, {TypeOf(entry.Fields[1].Schema)}>",
         ArraySchema array => CollectionOf(array) switch
         {
             CodeGenCollectionType.Array => TypeOf(array.Items) + "[]",
             CodeGenCollectionType.ReadOnlyList => $"global::System.Collections.Generic.IReadOnlyList<{TypeOf(array.Items)}>",
             _ => $"{ListType}<{TypeOf(array.Items)}>",
         },
-        MapSchema map => $"{(CollectionOf(map) == CodeGenCollectionType.ReadOnlyList ? "global::System.Collections.Generic.IReadOnlyDictionary" : DictionaryType)}<string, {TypeOf(map.Values)}>",
+        MapSchema map => $"{DictionaryOf(map)}<string, {TypeOf(map.Values)}>",
         UnionSchema union => UnionType(union),
         _ => schema.Type switch
         {

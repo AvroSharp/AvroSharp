@@ -260,6 +260,21 @@ public sealed class AvroFlattenAttribute : Attribute
 {
 }
 
+/// <summary>
+/// Makes a dictionary member with <c>int</c>, <c>long</c>, <see cref="Guid"/>, <c>DateOnly</c> or enum keys an Avro
+/// array of records with the fields <c>key</c> and <c>value</c>, since an Avro map has only string keys. Apache Avro's
+/// Java reflection writes such maps the same way. A reader keeps the last of entries with the same key.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class AvroEntriesAttribute : Attribute
+{
+    /// <summary>Gets or sets the entry record's name; by default the declaring type's name, the member's and <c>Entry</c>: <c>OrderPricesEntry</c>.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Gets or sets the entry record's namespace; by default the declaring type's.</summary>
+    public string? Namespace { get; set; }
+}
+
 /// <summary>Marks the enum member that is the enum's <c>default</c>: the symbol a reader gives a symbol it doesn't know.</summary>
 [AttributeUsage(AttributeTargets.Field)]
 public sealed class AvroEnumDefaultAttribute : Attribute
