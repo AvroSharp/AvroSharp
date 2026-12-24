@@ -12,9 +12,15 @@ All notable changes to this project are documented here. The format follows [Kee
   - `T[]`, `IReadOnlyList<T>` and `IReadOnlyDictionary<string, T>` members.
   - Types nested in other `partial` types.
 - **AvroSharp.Idl and AvroSharp.Tool:** writing Avro IDL (#306). `AvroIdl.Write` writes a protocol, a schema or several named types as IDL, and `avrosharp schema toidl` turns `.avsc` and `.avpr` files into `.avdl`. The text is read back and compared before it is returned, so it always means the same; what IDL can't express is an error that names it. Checked with Apache Avro's Java `IdlReader` on random schemas and on the files of its own tests.
+- **AvroSharp.Tool:** choosing fields and values in container files, and CSV (#307).
+  - `--fields id,customer.name` on `file tojson`, `file tocsv` and `file cat` keeps only those fields; the others are skipped, not decoded.
+  - `--filter "status == 'PAID' and total >= 100"` on `tojson`, `tocsv`, `cat` and `count`: a small language of comparisons, checked against the schema before anything is read.
+  - `file tocsv` and `file fromcsv`: records as CSV and back to the same values, with dates and times in ISO 8601.
+  See [docs/cli.md](docs/cli.md#fields-and-filters).
 
 ### Changed
 - **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.4 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
+- **AvroSharp.Tool:** `file tojson` is far faster on large files (100 to 6 seconds for a million records, into a file on Windows): it wrote each line to the console on its own.
 
 ### Fixed
 - **AvroSharp.Generators:** an `[AvroSerializable]` type with `required` members generated code that didn't compile (CS9035), and one whose name is a C# keyword (`@event`) made the generator fail. So did a nullable list of an `[AvroDerivedType]` base class, with AVROGEN102.

@@ -199,20 +199,22 @@ The `file` commands work with Avro object container files (`.avro`), as Apache A
 
 | Command | What it does |
 |---|---|
-| `file tojson <file>` | Prints the values in the Avro JSON encoding, one per line, as avro-tools prints them. `--pretty` indents each value; `--reader-schema s.avsc` resolves them to another schema version. |
+| `file tojson <file>` | Prints the values in the Avro JSON encoding, one per line, as avro-tools prints them. `--pretty` indents each value; `--reader-schema s.avsc` resolves them to another schema version; `--fields` and `--filter` [choose fields and values](#fields-and-filters). |
 | `file fromjson <json> -s s.avsc -o out.avro` | Writes JSON values (as `tojson` prints them, one after another) to a file. |
+| `file tocsv <file>` | Writes the records as [CSV](#csv), to standard output or `-o out.csv`; also with `--fields` and `--filter`. |
+| `file fromcsv <csv> -s s.avsc -o out.avro` | Writes the rows of a [CSV](#csv) file as records. |
 | `file totext <file>` | Writes the values of a file whose schema is `"bytes"` as lines: each value's bytes as they are, then the platform's line separator, as avro-tools does. `-o out.txt` writes a file instead of standard output. |
 | `file fromtext <text> -o out.avro` | Writes each line of a text file as a `"bytes"` value. A line ends at `\n`, `\r` or `\r\n`, which are not kept. Unlike avro-tools, which drops it, a last line without a line end is written too. |
 | `file getschema <file>` | Prints the file's schema. |
 | `file getmeta <file>` | Prints the header metadata, one `key<TAB>value` line per entry; `--key k` prints one value. |
-| `file count <file>...` | Prints the number of objects, from the blocks' counts, without decoding them. |
-| `file cat <file>... -o out.avro` | Writes the files' objects to one file. `--offset n` skips objects first, and `--limit n` stops after that many. `--samplerate r` (0 to 1) writes that share of them, spread evenly, as avro-tools picks them: the first after the offset, then one each time the rate adds up to a whole one, so `0.5` writes the 1st, 2nd, 4th, 6th... and `0` only the first. `--limit` counts the objects written. |
+| `file count <file>...` | Prints the number of objects, from the blocks' counts, without decoding them; with `--filter`, the number that match. |
+| `file cat <file>... -o out.avro` | Writes the files' objects to one file. `--offset n` skips objects first, and `--limit n` stops after that many. `--samplerate r` (0 to 1) writes that share of them, spread evenly, as avro-tools picks them: the first after the offset, then one each time the rate adds up to a whole one, so `0.5` writes the 1st, 2nd, 4th, 6th... and `0` only the first. `--limit` counts the objects written. `--filter` comes before all three, and `--fields` writes only those fields. |
 | `file concat <file>... -o out.avro` | Concatenates files of one schema block by block, without decoding: blocks of the first file's codec are copied byte for byte, and other blocks are recompressed. The output has the first file's codec and metadata. |
 | `file recodec <file> -c zstandard -o out.avro` | Writes the blocks with another codec, keeping the metadata. |
 | `file random -s s.avsc -n 1000 -o out.avro` | Writes random objects of a schema ([`AvroRandomData`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Generic.AvroRandomData.html)); `--seed` repeats them. |
 | `file repair <file> -o out.avro` | Copies the blocks of a damaged file that read whole, skipping the rest up to the next sync marker, and reports what it kept and skipped. |
 
-The commands that write files take `-c`/`--codec` (`null`, `deflate`, `snappy`, `zstandard` or `zstd`, `bzip2`, `xz`) and `-l`/`--level`. `fromjson`, `fromtext`, `recodec` and `random` write `null` by default, and `cat` the first file's codec. Each codec has its own default level; unlike avro-tools, `xz` needs no `--level`.
+The commands that write files take `-c`/`--codec` (`null`, `deflate`, `snappy`, `zstandard` or `zstd`, `bzip2`, `xz`) and `-l`/`--level`. `fromjson`, `fromcsv`, `fromtext`, `recodec` and `random` write `null` by default, and `cat` the first file's codec. Each codec has its own default level; unlike avro-tools, `xz` needs no `--level`.
 
 ```shell
 avrosharp file tojson events.avro | head
@@ -224,6 +226,47 @@ avrosharp file fromtext access.log -c zstd -o access.avro
 ```
 
 The files `fromjson`, `cat`, `concat`, `recodec`, `random` and `repair` write are read by Java's avro-tools 1.12.2. Its `tojson` prints the same text as `file tojson`, but for bytes and fixed values: Java writes their characters as they are, and AvroSharp escapes those outside ASCII (`ÿ`). Both read back as the same values.
+
+### Fields and filters
+
+```shell
+avrosharp file tojson orders.avro --fields id,customer.name
+avrosharp file count orders.avro --filter "status == 'PAID' and total >= 100"
+avrosharp file cat orders.avro --filter "created >= '2026-12-01' and customer != null" -o december.avro
+```
+
+`--fields` (on `tojson`, `tocsv` and `cat`) keeps only the fields it names, in its order. A path such as `customer.name` goes into nested records, also those that may be null and those in arrays and maps. The other fields are skipped, not decoded. The file `cat` writes has a schema of those fields: the records keep their names, docs and properties. A record that is needed in two forms, such as `billing.city,shipping.zip` of one `Address`, becomes a type for each, the second named `Address_2` with `Address` as its alias. A field of which only a part is kept loses its default.
+
+`--filter` (on `tojson`, `tocsv`, `cat` and `count`) keeps the objects for which it holds. It is a small language of comparisons, not code:
+- **Comparisons:** `==`, `!=`, `<`, `<=`, `>`, `>=`, and `contains` and `startswith` for strings, with the field on the left. A boolean field can stand alone.
+- **Joined** with `and`, `or`, `not` and parentheses; `and` goes before `or`.
+- **Literals:** numbers, `'strings'` or `"strings"` (a quote inside is written twice), `true`, `false` and `null`. Enums compare with their symbols, dates and times with ISO 8601 text (`'2026-12-24'`, `'2026-12-24T18:00:00Z'`) or their number, and decimals with numbers.
+- **Null:** a null field equals only `null`. Every other comparison with it is false, except `!=`, which is true.
+- **Paths** go through nested records, not into arrays, maps or unions of several types; those can only be compared with `null`. A field whose name is a word of the language goes in backticks: `` `not` == 1 ``.
+
+A misspelt field, a symbol the enum doesn't have or a literal of another type is an error before anything is read.
+
+### CSV
+
+```shell
+avrosharp file tocsv orders.avro --fields id,customer.name,total -o orders.csv
+avrosharp file fromcsv orders.csv --schema order.avsc -c zstd -o orders.avro
+```
+
+`tocsv` writes UTF-8 with a header line (unless `--no-header`) and a column for each field, or for each of `--fields`; `fromcsv` reads it back to the same values:
+
+| Value | Cell |
+|---|---|
+| `null` | Empty. An empty string is `""`. Programs that save CSV often drop those quotes, and the string is then read as null, or as an empty string where null isn't allowed. |
+| string, enum, number, boolean | As it is, in quotes when it has a comma, a quote, a line end, or a space at an end. |
+| date, time, timestamp | ISO 8601: `2026-12-24`, `18:00:00.000`, `2026-12-24T18:00:00.000Z` (local timestamps without the `Z`). `fromcsv` also takes other offsets, no seconds, and the plain number. A value outside the years 1 to 9999 is written as its number. |
+| decimal, uuid | `12.50`, `123e4567-e89b-12d3-a456-426614174000`. |
+| bytes, fixed | A character for each byte, as in Avro's JSON. |
+| array, map, record, union of several types | Its Avro JSON. For a value inside a record, use `--fields customer.name`. |
+
+`fromcsv` matches the header's names to the schema's fields, in any order. A field without a column gets its default; one without a default, or a column that isn't a field, is an error. With `--no-header`, the columns are the schema's fields in order. An error names the line and the column, and then no file is written.
+
+**Compared with Python's `avro cat` and `avro write`:** Python's `--filter` is Python code, this one isn't; `--fields` there takes top-level fields only; its CSV has no header unless `--header` is given.
 
 ## datum: values without a container
 
