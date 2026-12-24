@@ -7,9 +7,16 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - **AvroSharp:** container files on several threads (#303). `AvroFileReader<T>.ReadAllParallelAsync(maxDegreeOfParallelism)` decompresses and decodes that many blocks at the same time and returns the objects in file order; an error comes after the objects before it, as in sequential reading. `AvroFileWriterOptions.MaxDegreeOfParallelism` compresses that many blocks at the same time and writes the same bytes as one thread does. Both are opt-in. See [docs/getting-started/containers.md](docs/getting-started/containers.md#use-several-threads).
 - **AvroSharp.Generators, AvroSharp.CodeGen and AvroSharp.Tool:** C# 15 union types for Avro unions (#304). With `AvroSharpUnionTypes=union`, `CodeGenUnionType.Union` or `avrosharp gen --union-types union`, the struct generated for a union is a `[Union]` type: a `switch` matches its branches by type, the compiler checks that every branch is covered (and `null`, only where the union has it), and matching doesn't box. It has all the members of `struct`. It needs C# 15, and .NET 11 or a `UnionAttribute` declared in the project; the new diagnostic AVROGEN008 says which is missing. See [docs/code-generation.md](docs/code-generation.md#c-union-types).
+- **AvroSharp.Generators:** more C# types for `[AvroSerializable]` (#305). Existing types generate the same code. See [docs/code-generation.md](docs/code-generation.md#from-c-types-avroserializable).
+  - Immutable types: positional records, primary constructors and `init`-only members, also with schema resolution, container files and JSON. AVROGEN115 is gone, and AVROGEN108 now reports only a constructor parameter that has no field. These types have no `ReadFrom` (`IAvroReadable`).
+  - `T[]`, `IReadOnlyList<T>` and `IReadOnlyDictionary<string, T>` members.
+  - Types nested in other `partial` types.
 
 ### Changed
 - **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.4 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
+
+### Fixed
+- **AvroSharp.Generators:** an `[AvroSerializable]` type with `required` members generated code that didn't compile (CS9035), and one whose name is a C# keyword (`@event`) made the generator fail. So did a nullable list of an `[AvroDerivedType]` base class, with AVROGEN102.
 
 ## [1.3.0] - 2026-12-12
 

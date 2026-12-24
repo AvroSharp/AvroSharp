@@ -24,7 +24,6 @@ internal static class SerializableTypeDiagnostics
     public const string MisappliedAttribute = "AVROGEN112";
     public const string NameCollision = "AVROGEN113";
     public const string DateTimeWithoutLogicalType = "AVROGEN114";
-    public const string InitOnly = "AVROGEN115";
     public const string EnumValues = "AVROGEN116";
     public const string ReservedName = "AVROGEN117";
     public const string InvalidConverter = "AVROGEN119";
@@ -48,7 +47,7 @@ internal static class SerializableTypeDiagnostics
 
     private static readonly DiagnosticDescriptor s_genericOrNested = new("AVROGEN107", "[AvroSerializable] type is generic or nested", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor s_primaryConstructor = new("AVROGEN108", "[AvroSerializable] type has a primary constructor", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+    private static readonly DiagnosticDescriptor s_primaryConstructor = new("AVROGEN108", "Primary constructor parameter without a field", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor s_ambiguousOrder = new("AVROGEN109", "Field order is ambiguous", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
@@ -62,7 +61,6 @@ internal static class SerializableTypeDiagnostics
 
     private static readonly DiagnosticDescriptor s_dateTimeWithoutLogicalType = new("AVROGEN114", "DateTime member without a logical type", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor s_initOnly = new("AVROGEN115", "Init-only member", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor s_enumValues = new("AVROGEN116", "Enum values are not 0, 1, 2 and so on", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
@@ -89,7 +87,6 @@ internal static class SerializableTypeDiagnostics
         s_misappliedAttribute,
         s_nameCollision,
         s_dateTimeWithoutLogicalType,
-        s_initOnly,
         s_enumValues,
         s_reservedName,
         s_invalidConverter,

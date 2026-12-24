@@ -426,12 +426,11 @@ The attributes leave out two things for now:
 **Members:**
 - **Included:** public instance properties with a getter and a setter or `init`, and public fields.
 - **Not included:** static members, indexers, and read-only properties.
-- **`init`-only members:** a type with any of them gets no `IAvroReadable`, because `ReadFrom` would have to assign after construction.
+- **`init`-only members:** a type with any of them gets no `IAvroReadable`, because `ReadFrom` would have to assign after construction (1.4.0, #305).
 
 **Construction:**
 - **The constructor reading uses:** the generator adds a private constructor taking the existing reader marker (`AvroUninitialized`), which skips the property initializers, as generated records do.
-- **What that needs from the type:** the type must not declare a primary constructor (AVROGEN108).
-- **Positional records:** binding fields to constructor parameters is a later step (§6.5.5).
+- **Immutable types** (1.4.0, #305): with a primary constructor or `init`-only members, the readers fill a private struct of the fields (`AvroFieldValues`), passed by reference, and create the value from it once: `new Order(OrderId: value.OrderId) { Note = value.Note }`. The other types' code is unchanged. A primary constructor's parameters bind to members by name, ignoring case, and type; one without a member needs a default value (AVROGEN108).
 
 #### 6.5.3 C# types to Avro
 
@@ -441,8 +440,8 @@ The attributes leave out two things for now:
 | `T?` (value type), or a reference type annotated `?` | `["null", T]`, default `null` | With nullable annotations off, a reference type is not nullable unless it is `[AvroUnion]` or `[AvroDefault("null")]`. |
 | a C# `enum` (any underlying type) | `enum` | Name and namespace from the enum type, or `[AvroName]` on the enum. Symbols in declaration order. Values are written by name, not by number. |
 | an `[AvroSerializable]` class | `record`, by name after its first use | A class without the attribute is an error (AVROGEN111). |
-| `List<T>` | `array` | `T[]`, `IList<T>` and `IReadOnlyList<T>` come later; they need the emitter's collection helpers widened. |
-| `Dictionary<string, T>` | `map` | Other key types are an error (Avro maps have string keys). |
+| `List<T>`, `T[]`, `IReadOnlyList<T>` | `array` | The last two since 1.4.0 (#305), by the code of `AvroSharpCollectionType`, chosen per member. |
+| `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` | Other key types are an error (Avro maps have string keys). |
 | `Guid` | `string`, `uuid` | `[AvroFixed(16)]` makes it `fixed(16)`, `uuid`. |
 | `decimal` | `bytes`, `decimal(p, s)` | Needs `[AvroDecimal]` (AVROGEN103). |
 | `DateOnly` | `int`, `date` | |
@@ -452,7 +451,7 @@ The attributes leave out two things for now:
 | `TimeSpan` | only with `[AvroLogicalType("time-micros")]`, and only on targets without `TimeOnly` | It means a time of day there, as the `.avsc` generator's fallback. Elsewhere use `TimeOnly`. |
 | `short`, `byte`, `char`, unsigned types, `Half`, `Int128`, `BigInteger` | error (AVROGEN102) | Avro has no such types. Widening them silently would make the read value's range a surprise. A later step may allow them with an explicit `[AvroType("int")]`. |
 
-Generic types, and types nested in other types, are errors (AVROGEN107); enums may be nested. A C# enum's values must be 0, 1, 2 and so on, in declaration order, since Avro writes enums by position (AVROGEN116). A schema name defined by two types, or an Avro type reached through two different C# types, is an error (AVROGEN113).
+Generic types are errors (AVROGEN107). A type may be nested in `partial` types since 1.4.0 (#305), when the whole assembly can see it, since a module initializer registers it. A C# enum's values must be 0, 1, 2 and so on, in declaration order, since Avro writes enums by position (AVROGEN116). A schema name defined by two types, or an Avro type reached through two different C# types, is an error (AVROGEN113).
 
 #### 6.5.4 Lookup by type, and primitives (from #31's comments)
 
@@ -497,11 +496,9 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - **Member names** that the generator adds (`Schema`, `Write`, `Read` and the others) are an error on the type (AVROGEN117).
 
 **Later, each additive:**
-- positional records, `init`-only members and constructor binding;
-- nested types;
+- ~~positional records, `init`-only members and constructor binding~~, ~~nested types~~, ~~`T[]` and read-only collection interfaces~~ (1.4.0, #305);
 - enums with any values, mapped by name;
 - ~~`[AvroUnion]` on a base class~~ (1.3.0, #270, with `[AvroDerivedType]` and `[AvroFlatten]`);
-- `T[]` and collection interfaces;
 - structs;
 - narrower integer types with `[AvroType]`;
 - class hierarchies as unions in avro-rs's other representations, internally tagged or tag and content (the union of records is in 1.3.0, #270);
@@ -515,15 +512,15 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - AVROGEN104: an invalid Avro name.
 - AVROGEN105: two members with the same Avro name.
 - AVROGEN106: an invalid `[AvroDefault]`.
-- AVROGEN107: a generic type, or one nested in another type.
-- AVROGEN108: a primary constructor.
+- AVROGEN107: a generic type, or one nested in a type that isn't `partial`, or `private`.
+- AVROGEN108: a primary constructor's parameter without a field.
 - AVROGEN109: field order is ambiguous across partial declarations.
 - AVROGEN110: `[AvroUnion]` or `[AvroDerivedType]` doesn't fit the member's type.
 - AVROGEN111: a referenced class is not `[AvroSerializable]`.
 - AVROGEN112: an attribute on a member type it doesn't apply to.
 - AVROGEN113: a schema name collision.
 - AVROGEN114: `DateTime` without a logical type.
-- AVROGEN115: an `init`-only member.
+- AVROGEN115: an `init`-only member (until 1.4.0).
 - AVROGEN116: enum values other than 0, 1, 2 and so on.
 - AVROGEN117: a member with the name of a member the generator adds.
 - AVROGEN118: code generation failed (an internal error, with the message).

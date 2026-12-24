@@ -16,7 +16,7 @@ var orders = Enumerable.Range(1, 100).Select(i => new Order
     PlacedAt = DateTimeOffset.UnixEpoch.AddDays(20_000 + i),
     Total = 9.99m * i,
     Status = i % 3 == 0 ? Status.Shipped : Status.Paid,
-    Lines = [new OrderLine { Sku = "SKU-" + (i % 7), Quantity = (i % 4) + 1 }],
+    Lines = [new OrderLine("SKU-" + (i % 7), (i % 4) + 1)],
     Payment = i % 2 == 0 ? new Card { Last4 = "4242" } : new Voucher { Code = "WELCOME" },
     Note = i % 10 == 0 ? "gift" : null,
 }).ToList();

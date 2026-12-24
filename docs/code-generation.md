@@ -368,11 +368,29 @@ public partial class Order
 - `Schema` and `SchemaJson`;
 - `ToAvroBytes`, `FromAvroBytes` (also from another version of the schema), `Write` and `Read`;
 - `ToAvroJson`, `WriteAvroJson` and `FromAvroJson`;
-- `IAvroWritable`, `IAvroReadable`, and `IAvroSerializable<T>` on .NET 8 and later.
+- `IAvroWritable`, `IAvroReadable` (for types whose members can all be assigned), and `IAvroSerializable<T>` on .NET 8 and later.
 
 So [`AvroSerializer`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.AvroSerializer.html), container files, single-object messages and the registry readers take it as they take generated types. The serializers are the same code as the `.avsc` path's, so they're as fast, with no reflection.
 
 **The fields** are the type's public settable properties and public fields, in declaration order, inherited ones first. `[AvroIgnore]` leaves one out.
+
+**Immutable types** (new in 1.4.0): positional records, primary constructors, and `init`-only members work too:
+
+```csharp
+[AvroSerializable] public partial record OrderLine(string Sku, int Quantity);
+
+[AvroSerializable]
+public partial record Order([property: AvroName("id")] long OrderId, IReadOnlyList<OrderLine> Lines)
+{
+    public string? Note { get; init; }
+}
+```
+
+- **Reading:** the fields are read first, and the value is created from them at the end, with the primary constructor and an object initializer. So a primary constructor runs with the data's values.
+- **Parameters:** each parameter of a primary constructor needs a field: a public property of the same name (ignoring case) and type, which may be get-only. A parameter with a default value needs none, and then gets that default. Another parameter without a field is an error (AVROGEN108).
+- **Attributes** of a positional parameter need the `property:` target, as above. A parameter's C# default isn't the field's default in the schema; that is `[property: AvroDefault]`.
+- **Filling an instance again** isn't possible: these types don't have `ReadFrom` (`IAvroReadable`), and `Put` throws `NotSupportedException` for a member that can only be set at creation.
+- **`required` members** work in settable types as well.
 
 **Field names** are the member names as written, as Apache Avro's Java reflection and Apache.Avro's `[AvroField]` matching use them.
 - `[AvroSerializable(FieldNames = AvroNaming.CamelCase)]` writes `OrderId` as `orderId`.
@@ -388,7 +406,8 @@ So [`AvroSerializer`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.S
 | `T?`, or a reference type annotated `?` | `["null", T]`, with a default of `null` |
 | a C# enum, with values 0, 1, 2 and so on | `enum`. `[AvroEnumDefault]` on a member sets the enum's default. |
 | an `[AvroSerializable]` class | `record` |
-| `List<T>`, `Dictionary<string, T>` | `array`, `map` |
+| `List<T>`, `T[]`, `IReadOnlyList<T>` | `array`. The interface holds a `List<T>` after reading. |
+| `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` |
 | `Guid` | `string` with `uuid`, or `fixed(16)` with `uuid` under `[AvroFixed(16)]` |
 | `decimal` with `[AvroDecimal(precision, scale)]` | `bytes` with `decimal`, or `fixed` with `[AvroFixed(size)]` |
 | `DateOnly`, `TimeOnly`, `DateTimeOffset` | `date`, `time-micros`, `timestamp-micros`. `[AvroLogicalType("timestamp-millis")]` and others change it. |
@@ -449,7 +468,7 @@ public abstract class Payment { public int Cents { get; set; } }
 - **Readers** create the member with its type's parameterless constructor, which must be accessible, when the member is `null`.
 - **Two fields with one name** are an error (AVROGEN105). So is an attribute that describes the member's own field, such as `[AvroName]` or `[AvroDefault]` (AVROGEN112). Put those on the flattened type's members.
 
-**Not yet supported** (each is an error that says so): `init`-only members, primary constructors, types nested in other types, generic types, and narrow integer types such as `short`. [The design](design.md#655-scope-of-the-first-version-and-what-comes-later) lists what comes later.
+**Not yet supported** (each is an error that says so): generic types, structs, enums with values other than 0, 1, 2 and so on, other collection types, and narrow integer types such as `short`. [The design](design.md#655-scope-of-the-first-version-and-what-comes-later) lists what comes later.
 
 Inside the type, `AvroTypeInfo` names the generated static property, so the non-generic `AvroSharp.Serialization.AvroTypeInfo` class needs its full name there.
 
@@ -484,15 +503,14 @@ The `[AvroSerializable]` generator reports these at the code. On an error, the t
 | AVROGEN104 | Error | A name is not a valid Avro name. |
 | AVROGEN105 | Error | Two members have the same Avro field name. |
 | AVROGEN106 | Error | An `[AvroDefault]` is not JSON, or not a value of the field's schema. |
-| AVROGEN107 | Error | The type is generic, or nested in another type. |
-| AVROGEN108 | Error | The type has a primary constructor. |
+| AVROGEN107 | Error | The type, or a type it is nested in, is generic or `private`, or a type it is nested in is not `partial`. |
+| AVROGEN108 | Error | A parameter of the type's primary constructor has no field and no default value. |
 | AVROGEN109 | Error | The fields are declared in more than one file without `[AvroFieldPosition(n)]` on each. |
 | AVROGEN110 | Error | `[AvroUnion]` is not on an `object` member or a member of a base type of its branches. Or a union's list (`[AvroUnion]`, or a base's `[AvroDerivedType]`) has a type that is not an `[AvroSerializable]` class deriving from the member's type, has one type twice, or has a type after one it derives from. |
 | AVROGEN111 | Error | A member uses a class that is not `[AvroSerializable]`, or whose attribute has errors. |
 | AVROGEN112 | Error | An Avro attribute doesn't apply to the member it's on, so the schema would not be the one it asks for. |
 | AVROGEN113 | Error | Two C# types define the same Avro name. |
 | AVROGEN114 | Error | A `DateTime` member has no logical type. |
-| AVROGEN115 | Error | A member is `init`-only. |
 | AVROGEN116 | Error | An enum's values are not 0, 1, 2 and so on, in declaration order. |
 | AVROGEN117 | Error | A member has the name of one the generator adds, such as `Schema` or `Write`. |
 | AVROGEN118 | Error | Code generation failed; the message says why. |
