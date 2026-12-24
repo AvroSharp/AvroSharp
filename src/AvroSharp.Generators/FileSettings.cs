@@ -93,7 +93,7 @@ internal sealed class FileSettings : IEquatable<FileSettings>
         var internalTypes = Choice("AvroSharpAccessibility", ["public", "internal"]) is { } access ? string.Equals(access, "internal", StringComparison.Ordinal) : (bool?)null;
         var sealedTypes = Choice("AvroSharpSealedTypes", ["true", "false"]) is { } s ? string.Equals(s, "true", StringComparison.Ordinal) : (bool?)null;
         var collections = ProjectSettings.CollectionTypeOf(Choice("AvroSharpCollectionType", ["list", "array", "readonlylist"]));
-        var unions = ProjectSettings.UnionTypeOf(Choice("AvroSharpUnionTypes", ["object", "struct"]));
+        var unions = ProjectSettings.UnionTypeOf(Choice("AvroSharpUnionTypes", ["object", "struct", "union"]));
         return new FileSettings(ns, logicalTypes, apache, naming, required, record, internalTypes, sealedTypes, collections, unions, new EquatableArray<string>(warnings));
     }
 

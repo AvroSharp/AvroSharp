@@ -156,7 +156,7 @@ public class UnionStructTests
             new Dictionary<string, string>(StringComparer.Ordinal) { ["AvroSharpUnionTypes"] = "class" });
 
         await Assert.That(diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture))
-            .IsEqualTo("AvroSharpUnionTypes is 'class', which is not object or struct; object is used.");
+            .IsEqualTo("AvroSharpUnionTypes is 'class', which is not object or struct or union; object is used.");
     }
 
     private static string Call(string method)
