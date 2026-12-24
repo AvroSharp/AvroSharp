@@ -22,7 +22,7 @@ public class SerializableTypeDiagnosticTests
     [Arguments("[AvroSerializable] public partial class T { [AvroDefault(\"\\\"text\\\"\")] public int A { get; set; } }", "AVROGEN106")]
     [Arguments("[AvroSerializable] public partial class T<X> { public int A { get; set; } }", "AVROGEN107")]
     [Arguments("public partial class Outer { [AvroSerializable] public partial class T { public int A { get; set; } } }", "AVROGEN107")]
-    [Arguments("[AvroSerializable] public partial record T(int A);", "AVROGEN108")]
+    [Arguments("[AvroSerializable] public partial class T(int a) { public int B { get; set; } }", "AVROGEN108")]
     [Arguments("[AvroSerializable] public partial class T { [AvroFieldPosition(1)] public int A { get; set; } public int B { get; set; } }", "AVROGEN109")]
     [Arguments("[AvroSerializable] public partial class T { [AvroUnion(typeof(U))] public string A { get; set; } = \"\"; } [AvroSerializable] public partial class U { public int X { get; set; } }", "AVROGEN110")]
     [Arguments("[AvroDerivedType(typeof(V))] public abstract class B { } [AvroSerializable] public partial class V { } [AvroSerializable] public partial class T { public B A { get; set; } = null!; }", "AVROGEN110")]
@@ -41,7 +41,6 @@ public class SerializableTypeDiagnosticTests
     [Arguments("[AvroSerializable] public partial class T { [AvroLogicalType(\"date\")] public long A { get; set; } }", "AVROGEN112")]
     [Arguments("[AvroSerializable] public partial class T { public U A { get; set; } = new(); } [AvroSerializable(Name = \"T\")] public partial class U { public int X { get; set; } }", "AVROGEN113")]
     [Arguments("[AvroSerializable] public partial class T { public DateTime A { get; set; } }", "AVROGEN114")]
-    [Arguments("[AvroSerializable] public partial class T { public int A { get; init; } }", "AVROGEN115")]
     [Arguments("public enum E { A = 1, B = 2 } [AvroSerializable] public partial class T { public E A { get; set; } }", "AVROGEN116")]
     [Arguments("[AvroSerializable] public partial class T { public int Schema { get; set; } }", "AVROGEN117")]
     public async Task AProblem_IsReported_WithItsId(string code, string id)

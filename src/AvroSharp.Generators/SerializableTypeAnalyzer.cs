@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -49,6 +50,8 @@ internal sealed class SerializableTypeAnalyzer
     private const int CamelCase = 1;
 
     private static readonly SymbolDisplayFormat s_typeFormat = SymbolDisplayFormat.FullyQualifiedFormat;
+
+    private static readonly SymbolDisplayFormat s_annotatedTypeFormat = s_typeFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     private readonly Compilation _compilation;
     private readonly CancellationToken _cancellationToken;
@@ -138,7 +141,7 @@ internal sealed class SerializableTypeAnalyzer
 
         var records = new Dictionary<string, RecordSchema>(StringComparer.Ordinal);
         Collect(schema, records);
-        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), r.Type.Name, r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened)).ToList();
+        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), r.Type.Name, r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened, Creation(r.Type), HasRequiredMembers(r.Type))).ToList();
         var unionTypes = new Dictionary<UnionSchema, string>(new ReferenceComparer<UnionSchema>());
         for (var i = 0; i < declared.Count; i++)
         {
@@ -301,17 +304,75 @@ internal sealed class SerializableTypeAnalyzer
             sink.Add(At(SerializableTypeDiagnostics.GenericOrNested, $"{type.Name} is {(type.IsGenericType ? "generic" : "nested in another type")}; [AvroSerializable] supports top-level, non-generic types.", type));
         }
 
-        if (type.DeclaringSyntaxReferences.Any(r => r.GetSyntax(_cancellationToken) is TypeDeclarationSyntax { ParameterList: not null }))
-        {
-            sink.Add(At(SerializableTypeDiagnostics.PrimaryConstructor, $"{type.Name} has a primary constructor; [AvroSerializable] types need settable properties instead, for now.", type));
-        }
-
-        foreach (var member in type.GetMembers().Where(m => !m.IsImplicitlyDeclared && CSharpCodeGenerator.DeclaredRecordMembers.Contains(m.Name, StringComparer.Ordinal)))
+        CheckConstructor(type, sink);
+        var reserved = Creation(type) is null ? CSharpCodeGenerator.DeclaredRecordMembers : [.. CSharpCodeGenerator.DeclaredRecordMembers, .. CSharpCodeGenerator.CreationMembers];
+        foreach (var member in type.GetMembers().Where(m => !m.IsImplicitlyDeclared && reserved.Contains(m.Name, StringComparer.Ordinal)))
         {
             sink.Add(At(SerializableTypeDiagnostics.ReservedName, $"{type.Name}.{member.Name} has the name of a member that [AvroSerializable] adds; rename it.", member));
         }
 
         return sink.Count == errors;
+    }
+
+    // --- Construction (#305) ---
+
+    // A primary constructor's parameters must be members, since readers have nothing else to give it.
+    private void CheckConstructor(INamedTypeSymbol type, List<DiagnosticInfo> sink)
+    {
+        if (PrimaryConstructor(type) is not { } constructor)
+        {
+            return;
+        }
+
+        var members = FieldMembers(type);
+        foreach (var parameter in constructor.Parameters.Where(p => !p.IsOptional && members.All(m => !Sets(p, m))))
+        {
+            sink.Add(At(
+                SerializableTypeDiagnostics.PrimaryConstructor,
+                $"The parameter {parameter.Name} of {type.Name}'s primary constructor has no field: readers create the value with it, so it needs a public property of the same name (ignoring case) and type that is not [AvroIgnore], or a default value.",
+                parameter));
+        }
+    }
+
+    /// <summary>How readers create the type's values, or <see langword="null"/> when they assign its members one by one.</summary>
+    private DeclaredCreation? Creation(INamedTypeSymbol type)
+    {
+        var constructor = PrimaryConstructor(type);
+        var members = FieldMembers(type);
+        if (constructor is null && !members.Any(m => m is IPropertySymbol { SetMethod.IsInitOnly: true }))
+        {
+            return null;
+        }
+
+        return new DeclaredCreation(constructor is not null, [.. members.Select(m => new DeclaredMember(
+            Identifier(m.Name),
+            MemberType(m).ToDisplayString(s_annotatedTypeFormat),
+            constructor?.Parameters.FirstOrDefault(p => Sets(p, m)) is { } parameter ? Identifier(parameter.Name) : null,
+            m is IFieldSymbol or IPropertySymbol { SetMethod: { IsInitOnly: false, DeclaredAccessibility: Accessibility.Public } }))]);
+    }
+
+    private IMethodSymbol? PrimaryConstructor(INamedTypeSymbol type) =>
+        type.InstanceConstructors.FirstOrDefault(c => c.DeclaringSyntaxReferences.Any(r => r.GetSyntax(_cancellationToken) is TypeDeclarationSyntax { ParameterList: not null }));
+
+    private static bool Sets(IParameterSymbol parameter, ISymbol member) =>
+        string.Equals(parameter.Name, member.Name, StringComparison.OrdinalIgnoreCase) && SymbolEqualityComparer.Default.Equals(parameter.Type, MemberType(member));
+
+    private bool HasRequiredMembers(INamedTypeSymbol type)
+    {
+        if (_compilation.GetTypeByMetadataName("System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute") is null)
+        {
+            return false;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.GetMembers().Any(m => m is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void WriteRecord(INamedTypeSymbol type)
@@ -409,6 +470,12 @@ internal sealed class SerializableTypeAnalyzer
             return null;
         }
 
+        if (Creation(named) is not null)
+        {
+            Report(SerializableTypeDiagnostics.FlattenMismatch, $"[AvroFlatten] on {member.Name} needs {named.Name} to have settable members, which readers assign one by one: it has a primary constructor or init-only members.", member);
+            return null;
+        }
+
         var accessible = named.InstanceConstructors.Any(c => c.Parameters.IsEmpty
             && (c.DeclaredAccessibility == Accessibility.Public
                 || (c.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal && SymbolEqualityComparer.Default.Equals(c.ContainingAssembly, _compilation.Assembly))));
@@ -421,9 +488,12 @@ internal sealed class SerializableTypeAnalyzer
         return named;
     }
 
-    /// <summary>The fields' members: public settable properties and public fields, base types first, in order.</summary>
-    private List<ISymbol> Members(INamedTypeSymbol type)
+    /// <summary>The fields' members, base types first, in order of declaration.</summary>
+    private List<ISymbol> FieldMembers(INamedTypeSymbol type) => FieldMembers(type, out _);
+
+    private List<ISymbol> FieldMembers(INamedTypeSymbol type, out bool ambiguous)
     {
+        var parameters = PrimaryConstructor(type)?.Parameters ?? [];
         var chain = new Stack<INamedTypeSymbol>();
         for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
@@ -432,14 +502,21 @@ internal sealed class SerializableTypeAnalyzer
 
         var members = new List<ISymbol>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var ambiguous = false;
+        ambiguous = false;
         while (chain.Count > 0)
         {
-            var declared = chain.Pop().GetMembers().Where(IsField).Where(m => seen.Add(m.Name)).ToList();
+            var declared = chain.Pop().GetMembers().Where(m => IsField(m, parameters)).Where(m => seen.Add(m.Name)).ToList();
             ambiguous |= declared.SelectMany(m => m.DeclaringSyntaxReferences).Select(r => r.SyntaxTree).Distinct().Count() > 1;
             members.AddRange(declared);
         }
 
+        return members;
+    }
+
+    /// <summary>The fields' members, in the order of <c>[AvroFieldPosition]</c> where they have it.</summary>
+    private List<ISymbol> Members(INamedTypeSymbol type)
+    {
+        var members = FieldMembers(type, out var ambiguous);
         var orders = members.Select(m => Constructor<int?>(Attribute(m, FieldPositionAttribute)) ?? -1).ToList();
         if (!ambiguous && orders.All(o => o < 0))
         {
@@ -458,7 +535,9 @@ internal sealed class SerializableTypeAnalyzer
         return [.. members.Select((m, i) => (Member: m, Order: orders[i])).OrderBy(p => p.Order).Select(p => p.Member)];
     }
 
-    private bool IsField(ISymbol member)
+    // Public fields and public properties that readers can set: with a setter, in an object initializer (init), or, for a
+    // property without either, through the primary constructor's parameter of that name.
+    private static bool IsField(ISymbol member, ImmutableArray<IParameterSymbol> parameters)
     {
         if (member.IsStatic || member.IsImplicitlyDeclared || member.DeclaredAccessibility != Accessibility.Public || Attribute(member, IgnoreAttribute) is not null)
         {
@@ -468,13 +547,9 @@ internal sealed class SerializableTypeAnalyzer
         switch (member)
         {
             case IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public, SetMethod: { } setter } property:
-                if (setter.IsInitOnly)
-                {
-                    Report(SerializableTypeDiagnostics.InitOnly, $"{property.Name} is init-only; [AvroSerializable] types need settable properties for now (or mark it [AvroIgnore]).", property);
-                    return false;
-                }
-
-                return setter.DeclaredAccessibility == Accessibility.Public;
+                return setter.DeclaredAccessibility == Accessibility.Public || parameters.Any(p => Sets(p, property));
+            case IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public, SetMethod: null } property:
+                return parameters.Any(p => Sets(p, property));
             case IFieldSymbol { IsConst: false, IsReadOnly: false }:
                 return true;
             default:

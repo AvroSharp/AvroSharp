@@ -683,7 +683,7 @@ public static class CSharpCodeGenerator
         // A declared type's other parts give its accessibility and modifiers, and a record class must say so here too.
         var declaration = declared is not null ? (declared.IsRecordClass ? "partial record" : "partial class")
             : types.RecordTypes ? $"{types.ClassModifiers} partial {(types.LanguageVersion >= 10 ? "record class" : "record")}" : $"{types.ClassModifiers} partial class";
-        w.Line($"{declaration} {name} : {Serialization}.IAvroSpecificRecord, {Serialization}.IAvroWritable, {Serialization}.IAvroReadable{(apache ? ", " + ApacheSupport.SpecificRecord : string.Empty)}");
+        w.Line($"{declaration} {name} : {Serialization}.IAvroSpecificRecord, {Serialization}.IAvroWritable{(declared?.Creation is null ? $", {Serialization}.IAvroReadable" : string.Empty)}{(apache ? ", " + ApacheSupport.SpecificRecord : string.Empty)}");
         if (types.Modern)
         {
             w.Directive("#if NET8_0_OR_GREATER");
@@ -705,7 +705,7 @@ public static class CSharpCodeGenerator
         }
 
         EmitConstructors(w, record, name, properties, types, declared);
-        EmitRecordApi(w, name);
+        EmitRecordApi(w, name, refills: declared?.Creation is null);
         EmitJsonApi(w, name, schemaProperty);
         EmitTypeInfo(w, name, schemaProperty, types);
         EmitResolvingApi(w, name, schemaProperty, types);
@@ -718,14 +718,14 @@ public static class CSharpCodeGenerator
         }
 
         var flattened = declared?.Flattened ?? [];
-        EmitRecordAccess(w, record, properties, types, schemaProperty, apache, flattened);
+        EmitRecordAccess(w, record, properties, types, schemaProperty, apache, flattened, declared?.Creation);
         if (apache)
         {
             ApacheSupport.EmitRecordMembers(w, types);
         }
 
         EmitCodec(w, name);
-        EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null, flattened);
+        EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null, flattened, declared?.Creation);
         UnionStructEmitter.EmitAll(w, unions, types);
         w.Close();
     }
@@ -855,7 +855,7 @@ public static class CSharpCodeGenerator
         }
 
         EmitEncodedDefaults(w, record, types);
-        EmitUninitializedConstructor(w, name, types, record.Fields.Any(types.IsRequired));
+        EmitUninitializedConstructor(w, name, types, record.Fields.Any(types.IsRequired) ? "#if NET7_0_OR_GREATER" : null);
     }
 
     // Defaults with no C# literal (records, fixed values, logical types, collections of them) are decoded from their
@@ -894,6 +894,15 @@ public static class CSharpCodeGenerator
     // implicit parameterless one, so a type that declares none gets it back.
     private static void EmitDeclaredConstructors(CodeWriter w, string name, TypeMapper types, DeclaredRecord declared)
     {
+        if (declared.Creation is { } creation)
+        {
+            EmitCreation(w, name, creation);
+            if (creation.HasPrimaryConstructor)
+            {
+                return;
+            }
+        }
+
         if (!declared.DeclaresConstructors)
         {
             w.Line();
@@ -902,21 +911,73 @@ public static class CSharpCodeGenerator
             w.Close();
         }
 
-        EmitUninitializedConstructor(w, name, types, setsRequired: false);
+        EmitUninitializedConstructor(w, name, types, declared.RequiredMembers ? string.Empty : null);
+    }
+
+    /// <summary>The names of the members that only a type with a <see cref="DeclaredCreation"/> gets.</summary>
+    internal static IReadOnlyList<string> CreationMembers { get; } = ["AvroFieldValues", "CreateAvroValue"];
+
+    // The fields as they are read, and the value created from them (#305): the constructor's parameters by name, and the
+    // other members in an object initializer, which is where init-only ones can be set.
+    private static void EmitCreation(CodeWriter w, string name, DeclaredCreation creation)
+    {
+        w.Line();
+        w.Line("// The fields of a value being read: some of the members can only be set when it is created.");
+        w.Open("private struct AvroFieldValues");
+        foreach (var member in creation.Members)
+        {
+            w.Line($"public {member.Type} {member.Name};");
+        }
+
+        w.Close();
+        var arguments = creation.HasPrimaryConstructor
+            ? string.Join(", ", creation.Members.Where(m => m.Parameter is not null).Select(m => $"{m.Parameter}: value.{m.Name}"))
+            : $"default({Generated}.AvroUninitialized)";
+        var initialized = creation.Members.Where(m => !creation.HasPrimaryConstructor || m.Parameter is null).ToList();
+        w.Line();
+        w.Line(NonUserCode);
+        w.Open($"private static {name} CreateAvroValue(ref AvroFieldValues value)");
+        if (initialized.Count == 0)
+        {
+            w.Line($"return new {name}({arguments});");
+        }
+        else
+        {
+            w.Line($"return new {name}({arguments})");
+            w.Line("{");
+            w.Indent();
+            foreach (var member in initialized)
+            {
+                w.Line($"{member.Name} = value.{member.Name},");
+            }
+
+            w.Outdent();
+            w.Line("};");
+        }
+
+        w.Close();
     }
 
     /// <summary>
     /// The constructor readers use: it sets nothing, since they set every field. With required members, it says it sets
-    /// them, so readers need not.
+    /// them, so readers need not: where <paramref name="setsRequired"/>, a directive, says the attribute exists, or everywhere
+    /// when that is empty.
     /// </summary>
-    private static void EmitUninitializedConstructor(CodeWriter w, string name, TypeMapper types, bool setsRequired)
+    private static void EmitUninitializedConstructor(CodeWriter w, string name, TypeMapper types, string? setsRequired)
     {
         w.Line();
-        if (setsRequired)
+        if (setsRequired is not null)
         {
-            w.Directive("#if NET7_0_OR_GREATER");
+            if (setsRequired.Length > 0)
+            {
+                w.Directive(setsRequired);
+            }
+
             w.Line("[global::System.Diagnostics.CodeAnalysis.SetsRequiredMembers]");
-            w.Directive("#endif");
+            if (setsRequired.Length > 0)
+            {
+                w.Directive("#endif");
+            }
         }
 
         if (types.Annotations)
@@ -961,7 +1022,7 @@ public static class CSharpCodeGenerator
     }
 
     /// <summary>The public entry points; they delegate to the depth-tracking cores.</summary>
-    private static void EmitRecordApi(CodeWriter w, string name)
+    private static void EmitRecordApi(CodeWriter w, string name, bool refills)
     {
         w.Line();
         w.Line("/// <summary>Writes a value in Avro binary encoding.</summary>");
@@ -985,7 +1046,7 @@ public static class CSharpCodeGenerator
         w.Line("/// <summary>Writes this value to a new array, in Avro binary encoding.</summary>");
         w.Line($"public byte[] ToAvroBytes() => {Support}.SerializeToArray(this, Write);");
 
-        EmitMemoryApi(w);
+        EmitMemoryApi(w, refills);
         EmitFromBytes(w, name);
     }
 
@@ -1014,7 +1075,7 @@ public static class CSharpCodeGenerator
     }
 
     /// <summary>Writing into caller memory and reuse of instances (<c>IAvroWritable</c>, <c>IAvroReadable</c>).</summary>
-    private static void EmitMemoryApi(CodeWriter w)
+    private static void EmitMemoryApi(CodeWriter w, bool refills)
     {
         w.Line();
         w.Line("/// <summary>Writes this value into <paramref name=\"destination\"/>, allocating nothing.</summary>");
@@ -1044,6 +1105,10 @@ public static class CSharpCodeGenerator
         w.Line();
         w.Line("/// <summary>Writes this value (<c>IAvroWritable</c>).</summary>");
         w.Line($"public void WriteTo(ref {Writer} writer) => WriteCore(ref writer, this, 0);");
+        if (!refills)
+        {
+            return;
+        }
 
         w.Line();
         w.Line("/// <summary>Reads a value into this instance, filling its lists, dictionaries and records again (<c>IAvroReadable</c>).</summary>");
@@ -1120,7 +1185,7 @@ public static class CSharpCodeGenerator
     /// <c>IAvroSpecificRecord</c>: field access by position, like Apache.Avro's <c>ISpecificRecord</c>. <c>Put</c> checks
     /// the value's type and names the field in its error. Uses only C# 7.3 syntax.
     /// </summary>
-    private static void EmitRecordAccess(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, IReadOnlyList<DeclaredFlattened> flattened)
+    private static void EmitRecordAccess(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, IReadOnlyList<DeclaredFlattened> flattened, DeclaredCreation? creation)
     {
         const string Interface = "global::AvroSharp.Serialization.IAvroSpecificRecord";
         var count = record.Fields.Count.ToString(CultureInfo.InvariantCulture);
@@ -1150,21 +1215,29 @@ public static class CSharpCodeGenerator
         w.Close();
         w.Close();
 
-        EmitPut(w, record, properties, types, schemaProperty, apache, invalid, flattened);
+        EmitPut(w, record, properties, types, schemaProperty, apache, invalid, flattened, creation);
     }
 
-    private static void EmitPut(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, string invalid, IReadOnlyList<DeclaredFlattened> flattened)
+    private static void EmitPut(CodeWriter w, RecordSchema record, string[] properties, TypeMapper types, string schemaProperty, bool apache, string invalid, IReadOnlyList<DeclaredFlattened> flattened, DeclaredCreation? creation)
     {
         w.Line();
         w.Line("/// <summary>Sets the value of the field at a position in the schema; the value must have the field's C# type.</summary>");
         w.Open($"public void Put(int fieldPos, {types.Nullable("object")} fieldValue)");
-        EmitFlattenedValues(w, "this", flattened);
+        var fixedMembers = new HashSet<string>(creation?.Members.Where(m => !m.Assignable).Select(m => m.Name) ?? [], StringComparer.Ordinal);
+        EmitFlattenedValues(w, "this", [.. flattened.Where(f => !fixedMembers.Contains(Root(f.Path)))]);
         w.Open("switch (fieldPos)");
         for (var i = 0; i < properties.Length; i++)
         {
             w.Line($"case {Int(i)}:");
             w.Indent();
             var schema = record.Fields[i].Schema;
+            if (fixedMembers.Contains(Root(properties[i])))
+            {
+                w.Line($"throw new global::System.NotSupportedException({CSharpNames.Literal($"{record.FullName}.{record.Fields[i].Name} can only be set when the value is created.")});");
+                w.Outdent();
+                continue;
+            }
+
             if (schema.Type == AvroSchemaType.Null)
             {
                 // The field always holds null; any other value would be dropped when writing.
@@ -1188,6 +1261,9 @@ public static class CSharpCodeGenerator
         w.Close();
         w.Close();
     }
+
+    // The member of the type itself that a field's path starts with: Audit of Audit.CreatedBy.
+    private static string Root(string path) => path.Split('.')[0];
 
     /// <summary>The expression that converts <c>fieldValue</c> to a field's type, or throws naming the field.</summary>
     private static string PutValue(AvroSchema schema, TypeMapper types, int position, string variable, string schemaProperty, bool apache)
@@ -1256,13 +1332,21 @@ public static class CSharpCodeGenerator
     /// The serializers: each field in schema order, with the record depth checked on entry. Records with more than
     /// <see cref="FieldsPerMethod"/> fields are split into chunk methods.
     /// </summary>
-    private static void EmitRecordCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
+    private static void EmitRecordCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, bool hooks, IReadOnlyList<DeclaredFlattened> flattened, DeclaredCreation? creation)
     {
+        var target = creation is null ? new ReadTarget(name, "value", "value", Refills: true) : new ReadTarget("ref AvroFieldValues", "ref value", "CreateAvroValue(ref value)", Refills: false);
         var chunks = Chunks(record.Fields.Count);
         EmitWriteCore(w, record, name, properties, emitter, chunks, hooks, flattened);
-        EmitReadCore(w, record, name, properties, emitter, types, chunks, hooks, flattened);
-        EmitReadResolved(w, record, name, properties, emitter, chunks, hooks, flattened);
+        EmitReadCore(w, record, name, properties, emitter, types, chunks, hooks, flattened, target);
+        EmitReadResolved(w, record, name, properties, emitter, chunks, hooks, flattened, target);
     }
+
+    /// <summary>What the readers' methods fill: the value, or the fields it is created from at the end (#305).</summary>
+    /// <param name="Parameter">The type of their <c>value</c> parameter.</param>
+    /// <param name="Argument">The argument for it.</param>
+    /// <param name="Result">The value read, once every field is.</param>
+    /// <param name="Refills">Whether an existing value's collections and records are filled again.</param>
+    private sealed record ReadTarget(string Parameter, string Argument, string Result, bool Refills);
 
     // A flattened member (#270) holds its fields, so readers and Put give it a value when it has none.
     private static void EmitFlattenedValues(CodeWriter w, string target, IReadOnlyList<DeclaredFlattened> flattened)
@@ -1336,27 +1420,29 @@ public static class CSharpCodeGenerator
         }
     }
 
-    private static void EmitReadCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
+    private static void EmitReadCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened, ReadTarget target)
     {
         w.Line();
-        w.Line("/// <summary>Reads a value into <paramref name=\"reuse\"/> (its collections and records are filled again), or into a new instance.</summary>");
+        w.Line(target.Refills
+            ? "/// <summary>Reads a value into <paramref name=\"reuse\"/> (its collections and records are filled again), or into a new instance.</summary>"
+            : "/// <summary>Reads a value into a new instance: this type can't be filled again, so <paramref name=\"reuse\"/> is not used.</summary>");
         w.Line(NonUserCode);
         w.Open($"internal static {name} ReadCore(ref {Reader} reader, {types.Nullable(name)} reuse, int depth)");
         w.Open($"if (depth > {Support}.MaxDepth)");
         w.Line($"throw {Support}.ReadTooDeep();");
         w.Close();
         w.Line();
-        w.Line($"var value = reuse ?? new {name}(default({Generated}.AvroUninitialized));");
+        w.Line(target.Refills ? $"var value = reuse ?? new {name}(default({Generated}.AvroUninitialized));" : "var value = default(AvroFieldValues);");
         EmitFlattenedValues(w, "value", flattened);
         if (chunks.Count == 1)
         {
-            ReadFields(w, record, properties, emitter, 0, record.Fields.Count);
+            ReadFields(w, record, properties, emitter, target.Refills, 0, record.Fields.Count);
         }
         else
         {
             for (var k = 0; k < chunks.Count; k++)
             {
-                w.Line($"ReadFields{Int(k)}(ref reader, value, depth);");
+                w.Line($"ReadFields{Int(k)}(ref reader, {target.Argument}, depth);");
             }
         }
 
@@ -1365,7 +1451,7 @@ public static class CSharpCodeGenerator
             w.Line("value.OnDeserialized();");
         }
 
-        w.Line("return value;");
+        w.Line($"return {target.Result};");
         w.Close();
         if (chunks.Count > 1)
         {
@@ -1373,8 +1459,8 @@ public static class CSharpCodeGenerator
             {
                 w.Line();
                 w.Line(NonUserCode);
-                w.Open($"private static void ReadFields{Int(k)}(ref {Reader} reader, {name} value, int depth)");
-                ReadFields(w, record, properties, emitter, chunks[k].Start, chunks[k].End);
+                w.Open($"private static void ReadFields{Int(k)}(ref {Reader} reader, {target.Parameter} value, int depth)");
+                ReadFields(w, record, properties, emitter, target.Refills, chunks[k].Start, chunks[k].End);
                 w.Close();
             }
         }
@@ -1389,11 +1475,11 @@ public static class CSharpCodeGenerator
         }
     }
 
-    private static void ReadFields(CodeWriter w, RecordSchema record, string[] properties, SerializerEmitter emitter, int start, int end)
+    private static void ReadFields(CodeWriter w, RecordSchema record, string[] properties, SerializerEmitter emitter, bool refills, int start, int end)
     {
         for (var i = start; i < end; i++)
         {
-            emitter.Read(w, record.Fields[i].Schema, "value." + properties[i], reuse: true);
+            emitter.Read(w, record.Fields[i].Schema, "value." + properties[i], reuse: refills);
         }
     }
 
@@ -1413,7 +1499,7 @@ public static class CSharpCodeGenerator
     /// reader property directly (<c>ReadField</c>), promoted or remapped (<c>ReadPromoted</c>) or, for other
     /// differences, transcoded and then read; the reader fields the writer lacks take their defaults.
     /// </summary>
-    private static void EmitReadResolved(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened)
+    private static void EmitReadResolved(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened, ReadTarget target)
     {
         var promotions = Enumerable.Range(0, record.Fields.Count)
             .Select(i => (Field: i, Conversions: emitter.ResolvedConversions(record.Fields[i].Schema)))
@@ -1427,7 +1513,7 @@ public static class CSharpCodeGenerator
         w.Line($"throw {Support}.ReadTooDeep();");
         w.Close();
         w.Line();
-        w.Line($"var value = new {name}(default({Generated}.AvroUninitialized));");
+        w.Line(target.Refills ? $"var value = new {name}(default({Generated}.AvroUninitialized));" : "var value = default(AvroFieldValues);");
         EmitFlattenedValues(w, "value", flattened);
         w.Open("for (var step = 0; step < plan.StepCount; step++)");
         if (record.Fields.Count == 0)
@@ -1441,17 +1527,17 @@ public static class CSharpCodeGenerator
                 w.Line("value.OnDeserialized();");
             }
 
-            w.Line("return value;");
+            w.Line($"return {target.Result};");
             w.Close();
             return;
         }
 
-        EmitResolvedStep(w, promotions.Count > 0);
+        EmitResolvedStep(w, promotions.Count > 0, target.Argument);
         w.Close();
         w.Line();
         w.Open("for (var index = 0; index < plan.DefaultCount; index++)");
         w.Line("var field = plan.DefaultReader(index);");
-        w.Line("ReadField(ref field, value, plan.DefaultTarget(index), depth);");
+        w.Line($"ReadField(ref field, {target.Argument}, plan.DefaultTarget(index), depth);");
         w.Close();
         w.Line();
         if (hooks)
@@ -1459,18 +1545,18 @@ public static class CSharpCodeGenerator
             w.Line("value.OnDeserialized();");
         }
 
-        w.Line("return value;");
+        w.Line($"return {target.Result};");
         w.Close();
 
-        EmitReadField(w, record, name, properties, emitter, chunks);
+        EmitReadField(w, record, properties, emitter, chunks, target);
         if (promotions.Count > 0)
         {
-            EmitReadPromoted(w, record, name, properties, emitter, promotions);
+            EmitReadPromoted(w, record, properties, emitter, promotions, target);
         }
     }
 
     // The body of ReadResolved's loop: skip, read directly, convert, or transcode one writer field.
-    private static void EmitResolvedStep(CodeWriter w, bool hasPromotions)
+    private static void EmitResolvedStep(CodeWriter w, bool hasPromotions, string argument)
     {
         const string Conversion = "global::AvroSharp.Serialization.Generated.AvroConversion";
         w.Line("var target = plan.Target(step, out var conversion);");
@@ -1478,20 +1564,20 @@ public static class CSharpCodeGenerator
         w.Line("plan.Skip(step, ref reader);");
         w.Close();
         w.Open($"else if (conversion == {Conversion}.None)");
-        w.Line("ReadField(ref reader, value, target, depth);");
+        w.Line($"ReadField(ref reader, {argument}, target, depth);");
         w.Close();
-        w.Open(hasPromotions ? "else if (!ReadPromoted(ref reader, value, target, conversion, plan, step))" : "else");
+        w.Open(hasPromotions ? $"else if (!ReadPromoted(ref reader, {argument}, target, conversion, plan, step))" : "else");
         w.Line($"var field = new {Reader}(plan.Transcode(step, ref reader));");
-        w.Line("ReadField(ref field, value, target, depth);");
+        w.Line($"ReadField(ref field, {argument}, target, depth);");
         w.Close();
     }
 
     // One case per field: the same statements as ReadCore's, for direct, transcoded and default values.
-    private static void EmitReadField(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks)
+    private static void EmitReadField(CodeWriter w, RecordSchema record, string[] properties, SerializerEmitter emitter, List<(int Start, int End)> chunks, ReadTarget target)
     {
         w.Line();
         w.Line(NonUserCode);
-        w.Open($"private static void ReadField(ref {Reader} reader, {name} value, int field, int depth)");
+        w.Open($"private static void ReadField(ref {Reader} reader, {target.Parameter} value, int field, int depth)");
         if (chunks.Count == 1)
         {
             ReadFieldCases(w, record, properties, emitter, 0, record.Fields.Count);
@@ -1504,7 +1590,7 @@ public static class CSharpCodeGenerator
             {
                 w.Line($"case {Int(k)}:");
                 w.Indent();
-                w.Line($"ReadField{Int(k)}(ref reader, value, field, depth);");
+                w.Line($"ReadField{Int(k)}(ref reader, {target.Argument}, field, depth);");
                 w.Line("break;");
                 w.Outdent();
             }
@@ -1515,7 +1601,7 @@ public static class CSharpCodeGenerator
             {
                 w.Line();
                 w.Line(NonUserCode);
-                w.Open($"private static void ReadField{Int(k)}(ref {Reader} reader, {name} value, int field, int depth)");
+                w.Open($"private static void ReadField{Int(k)}(ref {Reader} reader, {target.Parameter} value, int field, int depth)");
                 ReadFieldCases(w, record, properties, emitter, chunks[k].Start, chunks[k].End);
                 w.Close();
             }
@@ -1523,7 +1609,7 @@ public static class CSharpCodeGenerator
     }
 
     // The conversions generated code performs itself: numeric promotions and enum remapping.
-    private static void EmitReadPromoted(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, List<(int Field, IReadOnlyList<string> Conversions)> promotions)
+    private static void EmitReadPromoted(CodeWriter w, RecordSchema record, string[] properties, SerializerEmitter emitter, List<(int Field, IReadOnlyList<string> Conversions)> promotions, ReadTarget target)
     {
         const string Conversion = "global::AvroSharp.Serialization.Generated.AvroConversion";
         w.Line();
@@ -1532,7 +1618,7 @@ public static class CSharpCodeGenerator
         // ReadResolved's loop, as the conversions were before the loop called a method per field.
         w.Line("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
         w.Line(NonUserCode);
-        w.Open($"private static bool ReadPromoted(ref {Reader} reader, {name} value, int field, {Conversion} conversion, global::AvroSharp.Serialization.Generated.AvroRecordPlan plan, int step)");
+        w.Open($"private static bool ReadPromoted(ref {Reader} reader, {target.Parameter} value, int field, {Conversion} conversion, global::AvroSharp.Serialization.Generated.AvroRecordPlan plan, int step)");
         w.Open("switch (field)");
         foreach (var (field, conversions) in promotions)
         {
