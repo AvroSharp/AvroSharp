@@ -395,7 +395,7 @@ This covers `AvroSerializer`, `AvroFileReader.Open<T>`, `AvroMessageReader.Creat
 
 | Attribute | Targets | Meaning |
 |---|---|---|
-| `[AvroSerializable]` | `partial` class, `partial` record class | Generate the schema and serializers. Properties: `Name` and `Namespace` (default: the type's name, and its C# namespace), `Doc`, `FieldNames` (see naming below). |
+| `[AvroSerializable]` | `partial` class, struct or record | Generate the schema and serializers. Properties: `Name` and `Namespace` (default: the type's name, and its C# namespace), `Doc`, `FieldNames` (see naming below). |
 | `[AvroName("n")]` | property, field, enum member | The Avro name of the field or symbol, used as is (no naming policy). |
 | `[AvroAlias("a")]`, repeatable | type, property, field | Aliases, for renaming (§4.6 resolution). |
 | `[AvroDoc("…")]` | type, property, field, enum | The `doc` attribute. Without it, the XML `<summary>` is used when the compilation has documentation comments on. |
@@ -432,7 +432,7 @@ The attributes leave out two things for now:
 
 **Construction:**
 - **The constructor reading uses:** the generator adds a private constructor taking the existing reader marker (`AvroUninitialized`), which skips the property initializers, as generated records do.
-- **Immutable types** (1.4.0, #305): with a primary constructor or `init`-only members, the readers fill a private struct of the fields (`AvroFieldValues`), passed by reference, and create the value from it once: `new Order(OrderId: value.OrderId) { Note = value.Note }`. The other types' code is unchanged. A primary constructor's parameters bind to members by name, ignoring case, and type; one without a member needs a default value (AVROGEN108).
+- **Immutable types** (1.4.0, #305): with a primary constructor or `init`-only members, the readers fill a private struct of the fields (`AvroFieldValues`), passed by reference, and create the value from it once: `new Order(OrderId: value.OrderId) { Note = value.Note }`. Structs always go this way, so readers need no `ref` to a value and their `ReadCore` takes no existing one. The other types' code is unchanged. A primary constructor's parameters bind to members by name, ignoring case, and type; one without a member needs a default value (AVROGEN108).
 
 #### 6.5.3 C# types to Avro
 
@@ -441,7 +441,7 @@ The attributes leave out two things for now:
 | `bool`, `int`, `long`, `float`, `double`, `string`, `byte[]` | `boolean`, `int`, `long`, `float`, `double`, `string`, `bytes` | |
 | `T?` (value type), or a reference type annotated `?` | `["null", T]`, default `null` | With nullable annotations off, a reference type is not nullable unless it is `[AvroUnion]` or `[AvroDefault("null")]`. |
 | a C# `enum` (any underlying type) | `enum` | Name and namespace from the enum type, or `[AvroName]` on the enum. Symbols in declaration order. Values are written by name, not by number. |
-| an `[AvroSerializable]` class | `record`, by name after its first use | A class without the attribute is an error (AVROGEN111). |
+| an `[AvroSerializable]` class or struct | `record`, by name after its first use | A class without the attribute is an error (AVROGEN111). |
 | `List<T>`, `T[]`, `IReadOnlyList<T>` | `array` | The last two since 1.4.0 (#305), by the code of `AvroSharpCollectionType`, chosen per member. |
 | `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` | Other key types need `[AvroEntries]` (Avro maps have string keys). |
 | dictionaries with `int`, `long`, `Guid`, `DateOnly` or enum keys, with `[AvroEntries]` | `array` of `{key, value}` records | 1.4.0, #308. An attribute, not automatic, since the schema no longer mirrors the C# type. The record's name comes from the member (Java's are hashes). The last entry of a key wins. No `"logicalType": "map"`: Iceberg's also needs its field ids. |
@@ -503,7 +503,7 @@ Generic types are errors (AVROGEN107). A type may be nested in `partial` types s
 - ~~positional records, `init`-only members and constructor binding~~, ~~nested types~~, ~~`T[]` and read-only collection interfaces~~ (1.4.0, #305);
 - ~~enums with any values, mapped by name~~ (1.4.0, #305);
 - ~~`[AvroUnion]` on a base class~~ (1.3.0, #270, with `[AvroDerivedType]` and `[AvroFlatten]`);
-- structs;
+- ~~structs~~ (1.4.0, #305);
 - ~~narrower integer types~~ (1.4.0, #305, without an attribute);
 - class hierarchies as unions in avro-rs's other representations, internally tagged or tag and content (the union of records is in 1.3.0, #270);
 - `with`/converters (#119);

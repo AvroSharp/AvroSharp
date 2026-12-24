@@ -143,7 +143,7 @@ internal sealed class SerializableTypeAnalyzer
 
         var records = new Dictionary<string, RecordSchema>(StringComparer.Ordinal);
         Collect(schema, records);
-        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), QualifiedName(r.Type), r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened, Creation(r.Type), HasRequiredMembers(r.Type), Containers(r.Type))).ToList();
+        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), QualifiedName(r.Type), r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened, Creation(r.Type), HasRequiredMembers(r.Type), Containers(r.Type), r.Type.TypeKind == TypeKind.Struct)).ToList();
         var unionTypes = new Dictionary<UnionSchema, string>(new ReferenceComparer<UnionSchema>());
         var collections = new Dictionary<AvroSchema, CodeGenCollectionType>(new ReferenceComparer<AvroSchema>());
         var entries = new List<AvroSchema>();
@@ -335,10 +335,10 @@ internal sealed class SerializableTypeAnalyzer
     private bool CheckDeclaredType(INamedTypeSymbol type, List<DiagnosticInfo> sink)
     {
         var errors = sink.Count;
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic
+        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct) || type.IsRefLikeType || type.IsAbstract || type.IsStatic
             || type.DeclaringSyntaxReferences.Select(r => r.GetSyntax(_cancellationToken)).Any(s => s is not TypeDeclarationSyntax declaration || !declaration.Modifiers.Any(SyntaxKind.PartialKeyword)))
         {
-            sink.Add(At(SerializableTypeDiagnostics.NotPartial, $"{type.Name} must be a partial class or record class, not abstract or static, for [AvroSerializable] to add its serializers.", type));
+            sink.Add(At(SerializableTypeDiagnostics.NotPartial, $"{type.Name} must be a partial class, struct or record, not abstract, static or a ref struct, for [AvroSerializable] to add its serializers.", type));
         }
 
         for (var current = type; current is not null; current = current.ContainingType)
@@ -389,7 +389,7 @@ internal sealed class SerializableTypeAnalyzer
     {
         var constructor = PrimaryConstructor(type);
         var members = FieldMembers(type);
-        if (constructor is null && !members.Any(m => m is IPropertySymbol { SetMethod.IsInitOnly: true }))
+        if (constructor is null && type.TypeKind != TypeKind.Struct && !members.Any(m => m is IPropertySymbol { SetMethod.IsInitOnly: true }))
         {
             return null;
         }
@@ -776,9 +776,9 @@ internal sealed class SerializableTypeAnalyzer
         for (var i = 0; i < branches.Count; i++)
         {
             var branch = branches[i];
-            if (branch is not INamedTypeSymbol { TypeKind: TypeKind.Class } branchType || (baseType is not null && !DerivesFrom(branchType, baseType)))
+            if (branch is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } branchType || (baseType is not null && !DerivesFrom(branchType, baseType)))
             {
-                var required = baseType is null ? "an [AvroSerializable] class" : $"an [AvroSerializable] class that derives from {baseType.Name}";
+                var required = baseType is null ? "an [AvroSerializable] type" : $"an [AvroSerializable] type that derives from {baseType.Name}";
                 Report(SerializableTypeDiagnostics.UnionMismatch, $"The {list} of {member.Name} has {branch?.ToDisplayString() ?? "a type that doesn't exist"}, which is not {required}.", member);
                 Json.WriteStringValue("null");
                 continue;
@@ -858,7 +858,7 @@ internal sealed class SerializableTypeAnalyzer
 
         Report(
             SerializableTypeDiagnostics.UnsupportedType,
-            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, sbyte, byte, short, ushort, int, uint, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, dictionaries with other keys (with [AvroEntries]), their nullable forms, and object with [AvroUnion].",
+            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, sbyte, byte, short, ushort, int, uint, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes and structs, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, dictionaries with other keys (with [AvroEntries]), their nullable forms, and object with [AvroUnion].",
             member);
         Json.WriteStringValue("null");
     }
@@ -1088,7 +1088,7 @@ internal sealed class SerializableTypeAnalyzer
             return true;
         }
 
-        if (type.TypeKind == TypeKind.Class && type.SpecialType == SpecialType.None)
+        if (type.SpecialType == SpecialType.None && (type.TypeKind == TypeKind.Class || (type.TypeKind == TypeKind.Struct && Attribute(type, AttributeName) is not null)))
         {
             WriteRecordReference(type, member);
             return true;

@@ -12,7 +12,7 @@ namespace AvroSharp.CodeGen;
 /// <c>object?</c>, or to a struct generated in its record (<see cref="CodeGenUnionType.Struct"/>), which
 /// <see cref="RegisterUnions"/> names before the record's code is generated.
 /// </remarks>
-internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null, IReadOnlyCollection<AvroSchema>? declaredEntries = null, IReadOnlyList<DeclaredEnum>? declaredEnums = null)
+internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null, IReadOnlyCollection<AvroSchema>? declaredEntries = null, IReadOnlyList<DeclaredEnum>? declaredEnums = null, IReadOnlyCollection<string>? declaredStructs = null)
 {
     private readonly UnionRegistry _registry = unions ?? new UnionRegistry();
     private Dictionary<UnionSchema, UnionStruct> Structs => _registry.Structs;
@@ -228,6 +228,10 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     public IReadOnlyList<DeclaredEnumMember>? EnumMembers(EnumSchema schema) =>
         declaredEnums?.FirstOrDefault(declared => string.Equals(declared.AvroFullName, schema.FullName, System.StringComparison.Ordinal))?.Members;
 
+    /// <summary>Gets whether a record is a struct the user declared (#305).</summary>
+    public bool IsStruct(AvroSchema schema) =>
+        declaredStructs is { Count: > 0 } && schema is RecordSchema record && declaredStructs.Contains(record.FullName, System.StringComparer.Ordinal);
+
     /// <summary>The array a reader built, as the property's type: a <c>T[]</c> copies it.</summary>
     public string FromList(ArraySchema array, string list) => CollectionOf(array) == CodeGenCollectionType.Array ? list + ".ToArray()" : list;
 
@@ -283,7 +287,7 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
 
         string? suffix = branch switch
         {
-            RecordSchema => string.Empty,
+            RecordSchema => IsStruct(branch) ? null : string.Empty,
             PrimitiveSchema => branch.Type switch
             {
                 AvroSchemaType.Boolean => "Boolean",
@@ -544,7 +548,7 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <summary>Gets whether values of <paramref name="schema"/> are C# value types.</summary>
     public bool IsValueType(AvroSchema schema) =>
         Logical(schema) is { } logical ? logical.IsValueType
-        : schema is EnumSchema || StructOf(schema) is not null
+        : schema is EnumSchema || StructOf(schema) is not null || IsStruct(schema)
         || schema.Type is AvroSchemaType.Boolean or AvroSchemaType.Int or AvroSchemaType.Long or AvroSchemaType.Float or AvroSchemaType.Double;
 
     /// <summary>

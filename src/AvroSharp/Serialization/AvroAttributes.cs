@@ -27,10 +27,10 @@ public enum AvroNaming
 /// <remarks>
 /// The fields are the public instance properties with a getter and a setter (or <c>init</c>, or a parameter of the primary
 /// constructor), and the public instance fields, in declaration order (inherited ones first), except those marked
-/// <see cref="AvroIgnoreAttribute"/>. A type with <c>init</c>-only members or a primary constructor can't be filled again,
+/// <see cref="AvroIgnoreAttribute"/>. A struct, or a type with <c>init</c>-only members or a primary constructor, can't be filled again,
 /// so it has no <see cref="IAvroReadable"/>.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
 public sealed class AvroSerializableAttribute : Attribute
 {
     /// <summary>Gets or sets the record's Avro name. The default is the C# type's name.</summary>

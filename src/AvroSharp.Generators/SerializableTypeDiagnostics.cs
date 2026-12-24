@@ -33,7 +33,7 @@ internal static class SerializableTypeDiagnostics
 
     private static readonly DiagnosticDescriptor s_generationFailed = new("AVROGEN118", "Avro code generation failed for an [AvroSerializable] type", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
-    private static readonly DiagnosticDescriptor s_notPartial = new("AVROGEN101", "[AvroSerializable] type is not a partial class", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+    private static readonly DiagnosticDescriptor s_notPartial = new("AVROGEN101", "[AvroSerializable] type is not a partial class or struct", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor s_unsupportedType = new("AVROGEN102", "Member type has no Avro mapping", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 

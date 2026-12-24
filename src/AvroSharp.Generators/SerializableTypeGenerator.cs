@@ -18,7 +18,7 @@ public sealed class SerializableTypeGenerator : IIncrementalGenerator
     {
         var types = context.SyntaxProvider.ForAttributeWithMetadataName(
                 SerializableTypeAnalyzer.AttributeName,
-                static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (node, _) => node is ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax,
                 static (attributeContext, cancellationToken) => SerializableTypeAnalyzer.Analyze(
                     (INamedTypeSymbol)attributeContext.TargetSymbol,
                     attributeContext.SemanticModel.Compilation,

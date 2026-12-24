@@ -97,7 +97,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         switch (schema)
         {
             case RecordSchema record:
-                w.Line($"{names.SerializerHost(record)}.WriteCore(ref writer, {NotNull(expression, field, notNull)}, depth + 1);");
+                w.Line($"{names.SerializerHost(record)}.WriteCore(ref writer, {NotNull(expression, field, notNull || types.IsStruct(record))}, depth + 1);");
                 break;
             case EnumSchema enumSchema when types.EnumMembers(enumSchema) is { } members:
                 WriteEnumByName(w, enumSchema, members, expression, field);
@@ -142,7 +142,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         switch (schema)
         {
             case RecordSchema record:
-                w.Line($"{target} = {names.SerializerHost(record)}.ReadCore(ref reader, {(reuse ? target : "null")}, depth + 1);");
+                w.Line($"{target} = {names.SerializerHost(record)}.ReadCore(ref reader, {(types.IsStruct(record) ? string.Empty : reuse ? target + ", " : "null, ")}depth + 1);");
                 break;
             case EnumSchema enumSchema:
                 ReadEnum(w, enumSchema, $"{Support}.ReadEnumOrdinal(ref reader, {Int(enumSchema.Symbols.Count)}, {CSharpNames.Literal(enumSchema.FullName)})", target);

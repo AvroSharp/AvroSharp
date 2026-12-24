@@ -218,7 +218,7 @@ public static class CSharpCodeGenerator
             names.SetDeclaredType(declared.AvroFullName, declared.Namespace, declared.Name);
         }
 
-        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: memberTypes?.Unions, declaredCollections: memberTypes?.Collections, declaredEntries: memberTypes?.Entries, declaredEnums: enums));
+        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: memberTypes?.Unions, declaredCollections: memberTypes?.Collections, declaredEntries: memberTypes?.Entries, declaredEnums: enums, declaredStructs: [.. records.Where(r => r.IsStruct).Select(r => r.Schema.FullName)]));
     }
 
     // The members the generator adds to each kind of type besides the fields' properties: a type may not have one
@@ -690,8 +690,7 @@ public static class CSharpCodeGenerator
             w.Line($"[global::System.Diagnostics.DebuggerDisplay({CSharpNames.Literal(display)})]");
         }
 
-        // A declared type's other parts give its accessibility and modifiers, and a record class must say so here too.
-        var declaration = declared is not null ? (declared.IsRecordClass ? "partial record" : "partial class")
+        var declaration = declared is not null ? DeclaredKind(declared)
             : types.RecordTypes ? $"{types.ClassModifiers} partial {(types.LanguageVersion >= 10 ? "record class" : "record")}" : $"{types.ClassModifiers} partial class";
         w.Line($"{declaration} {name} : {Serialization}.IAvroSpecificRecord, {Serialization}.IAvroWritable{(declared?.Creation is null ? $", {Serialization}.IAvroReadable" : string.Empty)}{(apache ? ", " + ApacheSupport.SpecificRecord : string.Empty)}");
         if (types.Modern)
@@ -714,11 +713,12 @@ public static class CSharpCodeGenerator
             EmitHooks(w);
         }
 
+        var isStruct = declared?.IsStruct == true;
         EmitConstructors(w, record, name, properties, types, declared);
-        EmitRecordApi(w, name, refills: declared?.Creation is null);
+        EmitRecordApi(w, name, refills: declared?.Creation is null, isStruct);
         EmitJsonApi(w, name, schemaProperty);
         EmitTypeInfo(w, name, schemaProperty, types);
-        EmitResolvingApi(w, name, schemaProperty, types);
+        EmitResolvingApi(w, name, schemaProperty, types, NewValue(isStruct));
         if (types.Modern && apache)
         {
             w.Line();
@@ -734,8 +734,8 @@ public static class CSharpCodeGenerator
             ApacheSupport.EmitRecordMembers(w, types);
         }
 
-        EmitCodec(w, name);
-        EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null, flattened, declared?.Creation);
+        EmitCodec(w, name, isStruct);
+        EmitRecordCore(w, record, name, properties, new SerializerEmitter(names, types), types, hooks: declared is null, flattened, declared?.Creation, isStruct);
         UnionStructEmitter.EmitAll(w, unions, types);
         w.Close();
     }
@@ -900,20 +900,32 @@ public static class CSharpCodeGenerator
         }
     }
 
+    // A declared type's other parts give its accessibility and modifiers, and a record must say so here too.
+    private static string DeclaredKind(DeclaredRecord declared) => (declared.IsRecordClass, declared.IsStruct) switch
+    {
+        (true, true) => "partial record struct",
+        (true, false) => "partial record",
+        (false, true) => "partial struct",
+        _ => "partial class",
+    };
+
     // The user's type has its own constructors and initializers. Declaring the readers' constructor takes away the
     // implicit parameterless one, so a type that declares none gets it back.
     private static void EmitDeclaredConstructors(CodeWriter w, string name, TypeMapper types, DeclaredRecord declared)
     {
         if (declared.Creation is { } creation)
         {
-            EmitCreation(w, name, creation);
-            if (creation.HasPrimaryConstructor)
+            EmitCreation(w, name, creation, declared.IsStruct, declared.RequiredMembers);
+
+            // A struct always has a parameterless constructor. With required members, one that sets them all is needed,
+            // since the initializer sets only the fields'.
+            if (creation.HasPrimaryConstructor || (declared.IsStruct && !declared.RequiredMembers))
             {
                 return;
             }
         }
 
-        if (!declared.DeclaresConstructors)
+        if (!declared.DeclaresConstructors && !declared.IsStruct)
         {
             w.Line();
             w.Line("/// <summary>Creates a value.</summary>");
@@ -929,7 +941,7 @@ public static class CSharpCodeGenerator
 
     // The fields as they are read, and the value created from them (#305): the constructor's parameters by name, and the
     // other members in an object initializer, which is where init-only ones can be set.
-    private static void EmitCreation(CodeWriter w, string name, DeclaredCreation creation)
+    private static void EmitCreation(CodeWriter w, string name, DeclaredCreation creation, bool isStruct, bool requiredMembers)
     {
         w.Line();
         w.Line("// The fields of a value being read: some of the members can only be set when it is created.");
@@ -942,7 +954,7 @@ public static class CSharpCodeGenerator
         w.Close();
         var arguments = creation.HasPrimaryConstructor
             ? string.Join(", ", creation.Members.Where(m => m.Parameter is not null).Select(m => $"{m.Parameter}: value.{m.Name}"))
-            : $"default({Generated}.AvroUninitialized)";
+            : isStruct && !requiredMembers ? string.Empty : $"default({Generated}.AvroUninitialized)";
         var initialized = creation.Members.Where(m => !creation.HasPrimaryConstructor || m.Parameter is null).ToList();
         w.Line();
         w.Line(NonUserCode);
@@ -1032,16 +1044,20 @@ public static class CSharpCodeGenerator
     }
 
     /// <summary>The public entry points; they delegate to the depth-tracking cores.</summary>
-    private static void EmitRecordApi(CodeWriter w, string name, bool refills)
+    private static void EmitRecordApi(CodeWriter w, string name, bool refills, bool isStruct)
     {
         w.Line();
         w.Line("/// <summary>Writes a value in Avro binary encoding.</summary>");
         w.Open($"public static void Write(ref {Writer} writer, {name} value)");
-        w.Open("if (value is null)");
-        // A literal, not nameof(value): a namespace named nameof would capture the operator (#131).
-        w.Line("throw new global::System.ArgumentNullException(\"value\");");
-        w.Close();
-        w.Line();
+        if (!isStruct)
+        {
+            w.Open("if (value is null)");
+            // A literal, not nameof(value): a namespace named nameof would capture the operator (#131).
+            w.Line("throw new global::System.ArgumentNullException(\"value\");");
+            w.Close();
+            w.Line();
+        }
+
         w.Line("WriteCore(ref writer, value, 0);");
         w.Close();
 
@@ -1049,7 +1065,7 @@ public static class CSharpCodeGenerator
         w.Line("/// <summary>Reads a value written with this type's schema.</summary>");
         w.Open($"public static {name} Read(ref {Reader} reader)");
         w.Line($"{Support}.BeginRead(ref reader);");
-        w.Line("return ReadCore(ref reader, null, 0);");
+        w.Line($"return ReadCore(ref reader, {NewValue(isStruct)}0);");
         w.Close();
 
         w.Line();
@@ -1057,7 +1073,7 @@ public static class CSharpCodeGenerator
         w.Line($"public byte[] ToAvroBytes() => {Support}.SerializeToArray(this, Write);");
 
         EmitMemoryApi(w, refills);
-        EmitFromBytes(w, name);
+        EmitFromBytes(w, name, NewValue(isStruct));
     }
 
     /// <summary>
@@ -1129,20 +1145,20 @@ public static class CSharpCodeGenerator
     }
 
     /// <summary>Reading a value from memory: a span, a span that holds more, or a sequence of buffers.</summary>
-    private static void EmitFromBytes(CodeWriter w, string name)
+    private static void EmitFromBytes(CodeWriter w, string name, string newValue)
     {
         w.Line();
         w.Line("/// <summary>Reads a value from Avro binary data written with this type's schema.</summary>");
         w.Open($"public static {name} FromAvroBytes(global::System.ReadOnlySpan<byte> data)");
         w.Line($"var reader = new {Reader}(data);");
-        w.Line("return ReadCore(ref reader, null, 0);");
+        w.Line($"return ReadCore(ref reader, {newValue}0);");
         w.Close();
 
         w.Line();
         w.Line("/// <summary>Reads a value from the start of <paramref name=\"data\"/> and reports how many bytes it took.</summary>");
         w.Open($"public static {name} FromAvroBytes(global::System.ReadOnlySpan<byte> data, out int bytesConsumed)");
         w.Line($"var reader = new {Reader}(data);");
-        w.Line("var value = ReadCore(ref reader, null, 0);");
+        w.Line($"var value = ReadCore(ref reader, {newValue}0);");
         w.Line("bytesConsumed = (int)reader.BytesConsumed;");
         w.Line("return value;");
         w.Close();
@@ -1151,7 +1167,7 @@ public static class CSharpCodeGenerator
         w.Line("/// <summary>Reads a value from a sequence of buffers, such as a <c>PipeReader</c> result.</summary>");
         w.Open($"public static {name} FromAvroBytes(in global::System.Buffers.ReadOnlySequence<byte> data)");
         w.Line($"var reader = new {Reader}(data);");
-        w.Line("return ReadCore(ref reader, null, 0);");
+        w.Line($"return ReadCore(ref reader, {newValue}0);");
         w.Close();
     }
 
@@ -1159,7 +1175,7 @@ public static class CSharpCodeGenerator
     /// Schema resolution: data of another version of the schema is read by the pair's plan (the last one is cached per
     /// type), or resolved to this type's schema first when the writer schema is not a record of the same name.
     /// </summary>
-    private static void EmitResolvingApi(CodeWriter w, string name, string schemaProperty, TypeMapper types)
+    private static void EmitResolvingApi(CodeWriter w, string name, string schemaProperty, TypeMapper types, string newValue)
     {
         w.Line();
         w.Line($"private static {types.Nullable($"{Generated}.AvroPlanCache")} s_plan;");
@@ -1172,7 +1188,7 @@ public static class CSharpCodeGenerator
         w.Open($"public static {name} Read(ref {Reader} reader, global::AvroSharp.Schemas.AvroSchema writerSchema)");
         w.Line($"{Support}.BeginRead(ref reader);");
         w.Open($"if ((writerSchema ?? throw new global::System.ArgumentNullException(\"writerSchema\")).HasSameCanonicalForm({schemaProperty}))");
-        w.Line("return ReadCore(ref reader, null, 0);");
+        w.Line($"return ReadCore(ref reader, {newValue}0);");
         w.Close();
         w.Line();
         w.Line($"var plan = {Support}.GetRecordPlan(writerSchema, {schemaProperty}, ref s_plan);");
@@ -1325,14 +1341,17 @@ public static class CSharpCodeGenerator
             : converted;
     }
 
+    // The argument of ReadCore for a new value: no instance to fill. A struct's ReadCore has no such parameter.
+    private static string NewValue(bool isStruct) => isStruct ? string.Empty : "null, ";
+
     /// <summary>The struct codec that the collection and union helpers read and write this record with.</summary>
-    private static void EmitCodec(CodeWriter w, string name)
+    private static void EmitCodec(CodeWriter w, string name, bool isStruct)
     {
         w.Line();
         w.Line("/// <summary>Reads and writes this type for the collection and union helpers of <c>AvroGeneratedCode</c>.</summary>");
         w.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
         w.Open($"internal readonly struct ValueSerializer : {Generated}.IAvroValueSerializer<{name}>");
-        w.Line($"public {name} Read(ref {Reader} reader, int depth) => ReadCore(ref reader, null, depth);");
+        w.Line($"public {name} Read(ref {Reader} reader, int depth) => ReadCore(ref reader, {NewValue(isStruct)}depth);");
         w.Line();
         w.Line($"public void Write(ref {Writer} writer, {name} value, int depth) => WriteCore(ref writer, value, depth);");
         w.Close();
@@ -1342,9 +1361,9 @@ public static class CSharpCodeGenerator
     /// The serializers: each field in schema order, with the record depth checked on entry. Records with more than
     /// <see cref="FieldsPerMethod"/> fields are split into chunk methods.
     /// </summary>
-    private static void EmitRecordCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, bool hooks, IReadOnlyList<DeclaredFlattened> flattened, DeclaredCreation? creation)
+    private static void EmitRecordCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, bool hooks, IReadOnlyList<DeclaredFlattened> flattened, DeclaredCreation? creation, bool isStruct)
     {
-        var target = creation is null ? new ReadTarget(name, "value", "value", Refills: true) : new ReadTarget("ref AvroFieldValues", "ref value", "CreateAvroValue(ref value)", Refills: false);
+        var target = creation is null ? new ReadTarget(name, "value", "value", Refills: true) : new ReadTarget("ref AvroFieldValues", "ref value", "CreateAvroValue(ref value)", Refills: false, isStruct);
         var chunks = Chunks(record.Fields.Count);
         EmitWriteCore(w, record, name, properties, emitter, chunks, hooks, flattened);
         EmitReadCore(w, record, name, properties, emitter, types, chunks, hooks, flattened, target);
@@ -1356,7 +1375,8 @@ public static class CSharpCodeGenerator
     /// <param name="Argument">The argument for it.</param>
     /// <param name="Result">The value read, once every field is.</param>
     /// <param name="Refills">Whether an existing value's collections and records are filled again.</param>
-    private sealed record ReadTarget(string Parameter, string Argument, string Result, bool Refills);
+    /// <param name="IsStruct">Whether the type is a struct, for which <c>ReadCore</c> takes no existing value.</param>
+    private sealed record ReadTarget(string Parameter, string Argument, string Result, bool Refills, bool IsStruct = false);
 
     // A flattened member (#270) holds its fields, so readers and Put give it a value when it has none.
     private static void EmitFlattenedValues(CodeWriter w, string target, IReadOnlyList<DeclaredFlattened> flattened)
@@ -1433,11 +1453,11 @@ public static class CSharpCodeGenerator
     private static void EmitReadCore(CodeWriter w, RecordSchema record, string name, string[] properties, SerializerEmitter emitter, TypeMapper types, List<(int Start, int End)> chunks, bool hooks, IReadOnlyList<DeclaredFlattened> flattened, ReadTarget target)
     {
         w.Line();
-        w.Line(target.Refills
+        w.Line(target.IsStruct ? "/// <summary>Reads a value.</summary>" : target.Refills
             ? "/// <summary>Reads a value into <paramref name=\"reuse\"/> (its collections and records are filled again), or into a new instance.</summary>"
             : "/// <summary>Reads a value into a new instance: this type can't be filled again, so <paramref name=\"reuse\"/> is not used.</summary>");
         w.Line(NonUserCode);
-        w.Open($"internal static {name} ReadCore(ref {Reader} reader, {types.Nullable(name)} reuse, int depth)");
+        w.Open($"internal static {name} ReadCore(ref {Reader} reader, {(target.IsStruct ? string.Empty : types.Nullable(name) + " reuse, ")}int depth)");
         w.Open($"if (depth > {Support}.MaxDepth)");
         w.Line($"throw {Support}.ReadTooDeep();");
         w.Close();
