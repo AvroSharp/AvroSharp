@@ -345,7 +345,7 @@ Apache.Avro 1.12.2 has limits in this mode, which the tests pin: its specific wr
 
 ## From C# types: `[AvroSerializable]`
 
-The same package also works the other way round: mark a `partial` class or record class with [`[AvroSerializable]`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.AvroSerializableAttribute.html), and the generator writes its schema and serializers from its members.
+The same package also works the other way round: mark a `partial` class, struct or record with [`[AvroSerializable]`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.AvroSerializableAttribute.html), and the generator writes its schema and serializers from its members.
 
 ```csharp
 [AvroSerializable(Namespace = "acme.orders")]
@@ -392,6 +392,11 @@ public partial record Order([property: AvroName("id")] long OrderId, IReadOnlyLi
 - **Filling an instance again** isn't possible: these types don't have `ReadFrom` (`IAvroReadable`), and `Put` throws `NotSupportedException` for a member that can only be set at creation.
 - **`required` members** work in settable types as well.
 
+**Structs** and record structs work like classes, also as `T?`, in collections, and as branches of `[AvroUnion]` and `[AvroDerivedType]` on an interface. Three things differ:
+- They are created from their fields after reading, as immutable types are, so they don't have `ReadFrom` either.
+- `Put` through `IAvroSpecificRecord` changes the boxed copy.
+- `[AvroFlatten]` needs a class (AVROGEN120).
+
 **Field names** are the member names as written, as Apache Avro's Java reflection and Apache.Avro's `[AvroField]` matching use them.
 - `[AvroSerializable(FieldNames = AvroNaming.CamelCase)]` writes `OrderId` as `orderId`.
 - `[assembly: AvroSerializableDefaults(FieldNames = AvroNaming.CamelCase)]` does that for the whole assembly.
@@ -406,7 +411,7 @@ public partial record Order([property: AvroName("id")] long OrderId, IReadOnlyLi
 | `T?`, or a reference type annotated `?` | `["null", T]`, with a default of `null` |
 | `sbyte`, `byte`, `short`, `ushort`; `uint` | `int`; `long`. See [narrow integers and enum values](#narrow-integers-and-enum-values). |
 | a C# enum | `enum`, by the members' names. `[AvroEnumDefault]` on a member sets the enum's default. |
-| an `[AvroSerializable]` class | `record` |
+| an `[AvroSerializable]` class or struct | `record` |
 | `List<T>`, `T[]`, `IReadOnlyList<T>` | `array`. The interface holds a `List<T>` after reading. |
 | `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` |
 | the same with `int`, `long`, `Guid`, `DateOnly` or enum keys, with `[AvroEntries]` | an `array` of records with a `key` and a `value`. See [dictionaries with other keys](#dictionaries-with-other-keys-avroentries). |
@@ -524,7 +529,7 @@ The `[AvroSerializable]` generator reports these at the code. On an error, the t
 
 | ID | Severity | Meaning |
 |---|---|---|
-| AVROGEN101 | Error | The type is not a `partial`, non-abstract class or record class. |
+| AVROGEN101 | Error | The type is not a `partial` class, struct or record, or it is abstract, static or a `ref struct`. |
 | AVROGEN102 | Error | A member's type has no Avro mapping, or is not the type its field is read as. The message names the type to use. |
 | AVROGEN103 | Error | A `decimal` member has no `[AvroDecimal]`. |
 | AVROGEN104 | Error | A name is not a valid Avro name. |

@@ -76,7 +76,7 @@ Only the C# names change. The schemas keep their Avro names, so the data and the
 
 ## Starting from C# types instead
 
-When the C# types come first and there's no schema file, mark a `partial` class `[AvroSerializable]`. The same package then generates its schema from its members, and gives it the members of the types above.
+When the C# types come first and there's no schema file, mark a `partial` class or struct `[AvroSerializable]`. The same package then generates its schema from its members, and gives it the members of the types above.
 - The [SerializableTypes sample](https://github.com/AvroSharp/AvroSharp/tree/main/samples/SerializableTypes) shows one with a nested record, an enum and a union.
 - [Code generation](../code-generation.md#from-c-types-avroserializable) has the type mapping and the attributes.
 

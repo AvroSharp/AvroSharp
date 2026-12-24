@@ -58,7 +58,7 @@ Generated types also get what hand-written code usually adds around Avro:
 - `DateOnly`, `TimeOnly`, `DateTimeOffset`, `Guid` and `decimal` for logical types, with decimals written exactly or rejected, never rounded;
 - [`IAvroSerializable<T>`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.IAvroSerializable-1.html) on .NET 8 and later, so files, streams and messages take the type with no delegates.
 
-The generator also works the other way round. A `partial` class you wrote, marked [`[AvroSerializable]`](code-generation.md#from-c-types-avroserializable), gets its schema and the same serializers from its members. Apache.Avro's reflect API does that job at run time: `ReflectWriter<T>` and `ReflectReader<T>` read and write existing classes, against a schema you write, by reflection. With `[AvroSerializable]` the schema comes from the class, and the code is generated at compile time. On the order record of the benchmarks, that's 4.7× faster reads and 7.2× faster writes than Apache.Avro ([the run](reviews/2026-10-01-attribute-generator.md)).
+The generator also works the other way round. A `partial` class or struct you wrote, marked [`[AvroSerializable]`](code-generation.md#from-c-types-avroserializable), gets its schema and the same serializers from its members. Apache.Avro's reflect API does that job at run time: `ReflectWriter<T>` and `ReflectReader<T>` read and write existing classes, against a schema you write, by reflection. With `[AvroSerializable]` the schema comes from the class, and the code is generated at compile time. On the order record of the benchmarks, that's 4.7× faster reads and 7.2× faster writes than Apache.Avro ([the run](reviews/2026-10-01-attribute-generator.md)).
 
 ## Following the specification
 
@@ -106,7 +106,7 @@ The limits are options ([`GenericDatumReaderOptions`](https://avrosharp.github.i
 
 ## When Apache.Avro is the better fit
 
-- **You serialize classes you can't change.** Apache.Avro's reflect API works with any class, at run time. AvroSharp's `[AvroSerializable]` needs a `partial` class it can add to.
+- **You serialize classes you can't change.** Apache.Avro's reflect API works with any class, at run time. AvroSharp's `[AvroSerializable]` needs a `partial` type it can add to.
 - **You want the Apache Software Foundation's implementation**, maintained alongside the other Avro languages.
 
 ## Moving from Apache.Avro

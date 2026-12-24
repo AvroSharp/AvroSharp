@@ -241,7 +241,7 @@ using var file = AvroFileWriter.Create<shop.Order>(stream);
     - it reads `local-timestamp` values as UTC instants in local time.
 - **Requirements:** the generator needs the .NET 10 SDK or Visual Studio 2026, because it runs AvroSharp inside the compiler. The generated code works on every target AvroSharp supports.
 
-The same package works from C# types too. Mark a `partial` class `[AvroSerializable]`, and its schema and serializers are generated from its members, with the same API as the types above:
+The same package works from C# types too. Mark a `partial` class or struct `[AvroSerializable]`, and its schema and serializers are generated from its members, with the same API as the types above:
 
 ```csharp
 [AvroSerializable(FieldNames = AvroNaming.CamelCase)]

@@ -25,8 +25,9 @@ namespace AvroSharp.CodeGen;
 /// readers then create the value first and assign each member as they read it.
 /// </param>
 /// <param name="RequiredMembers">Whether the type has <c>required</c> members, and the target the attribute with which the readers' constructor says it sets them.</param>
+/// <param name="IsStruct">Whether the type is a struct or a record struct; it then has a <paramref name="Creation"/>.</param>
 /// <param name="Containers">The declarations of the types it is nested in, outer ones first, as <c>partial class Outer</c>.</param>
-internal sealed record DeclaredRecord(RecordSchema Schema, string? Namespace, string Name, bool IsRecordClass, IReadOnlyList<string> Members, bool DeclaresConstructors, IReadOnlyList<DeclaredFlattened>? Flattened = null, DeclaredCreation? Creation = null, bool RequiredMembers = false, IReadOnlyList<string>? Containers = null);
+internal sealed record DeclaredRecord(RecordSchema Schema, string? Namespace, string Name, bool IsRecordClass, IReadOnlyList<string> Members, bool DeclaresConstructors, IReadOnlyList<DeclaredFlattened>? Flattened = null, DeclaredCreation? Creation = null, bool RequiredMembers = false, IReadOnlyList<string>? Containers = null, bool IsStruct = false);
 
 /// <summary>What the declared members' types say that their schemas don't.</summary>
 /// <param name="Unions">The C# type of each union that a member gives a base class of its branches (#270).</param>
