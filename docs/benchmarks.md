@@ -13,37 +13,35 @@ On this page:
 
 ## Results
 
-The last full run of the suite written up: an Intel Core i7-12800H, Windows 11, .NET 10, on the 0.1.1 library code (2026-09-28). **Faster** is Apache.Avro's mean time divided by AvroSharp's: 2.00× means AvroSharp takes half the time. The [full report](reviews/2026-09-28-benchmarks.md) has every case, with times and allocations.
+The release gate for 1.4.0: an AMD EPYC 7543, Ubuntu 22.04, .NET 10 (2026-12-24). **Faster** is Apache.Avro's mean time divided by AvroSharp's: 2.00× means AvroSharp takes half the time. The [full report](reviews/2026-12-24-gate-1.4.0.md) has every case, on .NET 8 too, with times and allocations.
 
 | Area | Faster than Apache.Avro |
 |---|---|
-| Records, generated code | read **3.95×**, write **6.18×** |
-| Records, generic model | read 1.95×, write 3.93× |
-| Schema evolution (reading an older schema version) | generated 2.72×, generic 1.32× |
-| Container reads (null, deflate, snappy, zstandard) | generated 5.98–7.36×, generic 2.90–3.72× |
-| Container reads, xz | generated 22.39×, generic 10.91–11.72× |
-| Container reads, bzip2 | 1.63–2.11× |
-| Container writes (null, deflate, snappy, zstandard, xz) | generated 5.19–10.35×, generic 3.46–6.44× |
-| Container writes, bzip2 | 1.04–1.05× (both libraries compress with SharpZipLib) |
-| Showcase scenarios (telemetry, counters, primitive arrays) | read 1.73–4.42×, write 3.77–20.20× |
-| Varint decode / encode | 1.42–3.16× / 1.09–4.52× |
-| Binary encoding (longs, strings, mixed values) | 1.19–1.98× |
-| Bulk long reads | 2.02–3.27× |
-| Schema parsing | 1.08–1.58× |
+| Records, generated code | read **4.50×**, write **7.04×** |
+| Records, `[AvroSerializable]` types | read 4.78×, write 7.17× |
+| Records, generic model | read 3.04×, write 4.47× |
+| Wide records (140 fields) | generated 5.16–6.95×, generic 2.10–4.21× |
+| Schema evolution (reading an older schema version) | generated 3.05×, generic 1.72–2.47× |
+| Container reads (null, deflate, snappy) | generated 7.43–8.85×, generic 4.46–5.48× |
+| Container reads, xz | generated 9.41×, generic 6.45–7.19× |
+| Container reads, bzip2 | 2.07–2.43× |
+| Container writes (null, deflate, snappy) | generated 6.31–9.72×, generic 4.60–6.62× |
+| Container writes, xz | 1.61–1.67× |
+| Container writes, bzip2 | 1.02–1.03× (both libraries compress with SharpZipLib) |
+| Telemetry and counter records, generic model | read 4.97–6.57×, write 4.30–9.94× |
+| Primitive arrays of 1,000 items, generic model | read 16.35–63.73×, write 16.34–274.04× |
+| Logical types (decimal, uuid, timestamp) | read 2.04–6.63×, write 1.55–6.50× |
+| Varint decode / encode | 1.99–4.16× / 1.27–10.44× |
+| Binary encoding (longs, strings, mixed values) | 1.19–2.20× |
+| Bulk long reads | 3.67–13.03× |
+| Schema parsing | 2.14–2.90× |
 
-- **Every one of the 94 AvroSharp rows is faster than Apache.Avro, and none allocates more.** Writes allocate close to nothing: under 6 KB for a whole container file, against 5.7 MB for Apache.Avro, except xz at 777 KB.
-- **Generated code is about twice as fast as the generic model** for records, resolution and container reads.
+- **AvroSharp was faster in all 220 comparisons, on .NET 8 and .NET 10.** Apache.Avro's zstandard codec doesn't run on that machine, so zstandard files weren't compared.
+- **Writes allocate close to nothing:** 6 KB for a whole container file with the null, deflate and snappy codecs, against 5.9 MB or more for Apache.Avro.
+- **xz writes** allocate 1.5 MB per file, against 11.7 MB. In the gate run they allocated 12.7 MB, more than Apache.Avro, because of Lzma.Net 5.8.5.4; 1.4.0 uses 5.8.5.5, which fixes that. The allocation was measured again with it, on another machine; the times were not.
+- **On a laptop:** the [full run of 2026-09-28](reviews/2026-09-28-benchmarks.md), on an i7-12800H with .NET 10 and the 0.1.1 code, has zstandard too: files with the null, deflate, snappy and zstandard codecs read 5.98–7.36× faster with generated code.
 
-Changes since that run, measured on the same machine and recorded in the [changelog](../CHANGELOG.md):
-- **Primitive arrays in the generic model** are stored as the primitives themselves (#23): reading an array of 1,000 items is 6.6–16.6× faster than Apache.Avro, up from 1.7–2.8×.
-- **Schema parsing** of a small schema is 2.07× faster than Apache.Avro, up from 1.08× (#103).
-- **Varint encode** of 3-byte values is 1.52× faster than Apache.Avro, up from 1.09× (#102).
-- **Wide records** (140 fields): a generated read takes 525 ns, against 729 ns before (#113).
-- **Types with `[AvroSerializable]`** (#31) run the same serializers as generated code. On an EPYC 7543 a record reads 4.7–4.8× and writes 7.2–7.4× faster than Apache.Avro, as fast as the type generated from `.avsc` ([the run](reviews/2026-10-01-attribute-generator.md)).
-
-The performance review ([#135](https://github.com/AvroSharp/AvroSharp/issues/135)), measured on an EPYC 7543, made decimal writes 2.9× faster (62 µs per 1,024 `decimal(18,4)` values on bytes, against 94 µs for Apache.Avro), made `uuid` strings faster than Apache.Avro both ways, and made schema parsing 9–13% faster and the resolving generic reader 9–10% faster. The [changelog](../CHANGELOG.md) has the details.
-
-For 1.0.0-rc.1 the gate passed on an EPYC 7543 with .NET 8, 9 and 10: 330 of 330 comparisons were faster than Apache.Avro and allocated no more. For 1.0.0 it ran on an i7-12800H, the EPYC 7543 and a Ryzen 5 3500U: every comparison passed apart from single-value varint writes on the Ryzen, the Zen+ exception above (#168), and one bzip2 container write on the i7 (0.98×), where both libraries compress with the same SharpZipLib.
+Earlier gates: for 1.0.0-rc.1, 330 of 330 comparisons passed on the EPYC 7543 with .NET 8, 9 and 10. For 1.0.0 it ran on an i7-12800H, the EPYC 7543 and a Ryzen 5 3500U: every comparison passed apart from single-value varint writes on the Ryzen, the Zen+ exception below (#168), and one bzip2 container write on the i7 (0.98×), where both libraries compress with the same SharpZipLib.
 
 ## What is measured
 
@@ -135,6 +133,7 @@ An i7-12800H, Windows 11, .NET 10, 2026-11-04 (BenchmarkDotNet's short job). Tim
 
 Each run that informed a decision is written up, with the machine, the code measured and what it led to. The [documentation index](README.md#reviews-and-measurements) lists them all; the most useful are:
 
+- [Release gate for 1.4.0, 2026-12-24](reviews/2026-12-24-gate-1.4.0.md): every comparison on an EPYC 7543 with .NET 8 and .NET 10.
 - [Full benchmark run, 2026-09-28](reviews/2026-09-28-benchmarks.md): every benchmark on an i7-12800H with .NET 10.
 - [Generated code, 2026-09-26](reviews/2026-09-26-generated-code.md): generated serializers against the generic model and Apache.Avro.
 - [`[AvroSerializable]` types, 2026-10-01](reviews/2026-10-01-attribute-generator.md): the attribute-driven generator's serializers against generated code and Apache.Avro.

@@ -90,3 +90,4 @@ AvroSharp.CodeGen.SchemaFileSet.Warnings.get -> System.Collections.Generic.IRead
 static AvroSharp.CodeGen.SchemaFileSet.Parse(System.Collections.Generic.IEnumerable<(string! Path, string! Text)>! files, System.Func<string!, string?>? readFile, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> AvroSharp.CodeGen.SchemaFileSet!
 AvroSharp.CodeGen.CodeGenOptions.WriteBlockSizes.get -> bool
 AvroSharp.CodeGen.CodeGenOptions.WriteBlockSizes.init -> void
+AvroSharp.CodeGen.CodeGenUnionType.Union = 2 -> AvroSharp.CodeGen.CodeGenUnionType

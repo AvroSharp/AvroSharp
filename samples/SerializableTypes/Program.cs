@@ -75,6 +75,17 @@ Order old = Order.FromAvroBytes(GenericDatumWriter.Create(v1).WriteToArray(oldOr
 Console.WriteLine($"Version 1 data: {old.Customer}, total {old.Total}, note is null: {old.Note is null}");
 Check(string.Equals(old.Customer, "grace", StringComparison.Ordinal) && old.Total == 5.00m && old.Note is null && old.Payment is null);
 
+// A struct, an enum with its own values, and a dictionary keyed by date.
+var shipment = new Shipment
+{
+    Carrier = Carrier.Courier,
+    LastSeen = new GeoPoint(47.4979, 19.0402),
+    ParcelsPerDay = { [new DateOnly(2026, 12, 23)] = 14, [new DateOnly(2026, 12, 24)] = 9 },
+};
+Shipment delivered = Shipment.FromAvroBytes(shipment.ToAvroBytes());
+Console.WriteLine($"Shipment: {delivered.Carrier}, last seen {delivered.LastSeen}, {delivered.ParcelsPerDay.Values.Sum()} parcels");
+Check(delivered.Carrier == Carrier.Courier && delivered.LastSeen == shipment.LastSeen && delivered.ParcelsPerDay[new DateOnly(2026, 12, 24)] == 9);
+
 // By Type, without reflection: what integrations that get a Type use. Generated types register themselves.
 var found = AvroTypes.TryGet(typeof(Order), out var info);
 Console.WriteLine($"AvroTypes: {found}, {(info?.Schema as RecordSchema)?.FullName}");

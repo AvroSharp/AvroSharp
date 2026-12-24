@@ -8,7 +8,7 @@
     <IsPackable>true</IsPackable>
     <EnablePackageValidation>true</EnablePackageValidation>
     <!-- Each package is compared with its 1.2.0 release on nuget.org: a break fails the pack, and waits for 2.0. -->
-    <PackageValidationBaselineVersion>1.2.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.3.0</PackageValidationBaselineVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>

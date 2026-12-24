@@ -8,7 +8,7 @@ A high-performance, Native AOT-friendly .NET implementation of the [Apache Avro�
 
 ## Why AvroSharp
 
-- **Fast:** faster than Apache.Avro on every benchmark, and never allocates more: generated records read 3.95× and write 6.18× faster, and container files read up to 22× faster. [Benchmarks](docs/benchmarks.md)
+- **Fast:** faster than Apache.Avro on every benchmark, and never allocates more: generated records read 4.50× and write 7.04× faster, and container files read up to 9.4× faster. [Benchmarks](docs/benchmarks.md)
 - **Generated at build time:** a source generator turns `.avsc` files into C# types with serializers, with no reflection, so they work with Native AOT and trimming. [Code generation](docs/code-generation.md)
 - **Complete:** Avro 1.12 schemas, binary and JSON encoding, schema resolution, container files with every codec, single-object encoding, canonical forms and fingerprints, and every logical type. [Guide](README.md)
 - **Interoperable:** the same bytes as Apache.Avro and Apache Avro Java, checked by tests in both directions, with the specification followed where Apache.Avro deviates. [Compared with Apache.Avro](docs/apache-avro.md)
