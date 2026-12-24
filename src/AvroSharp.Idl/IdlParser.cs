@@ -789,7 +789,7 @@ internal static class IdlNumbers
 
     // System.Text.Json writes -0.0 as -0, which JSON readers take for the integer 0.
     public static JsonNode ToJson(double value) =>
-        value == 0 && System.BitConverter.DoubleToInt64Bits(value) != 0 ? JsonNode.Parse("-0.0")! : (JsonNode)value;
+        System.BitConverter.DoubleToInt64Bits(value) == long.MinValue ? JsonNode.Parse("-0.0")! : (JsonNode)value;
 
     // 0x1.8p3: hexadecimal digits with an optional point, then a binary exponent.
     private static double ParseHexFloat(string text)

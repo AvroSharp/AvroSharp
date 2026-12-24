@@ -61,36 +61,28 @@ internal sealed class IdlWriter
     public static string Write(IEnumerable<NamedSchema> types)
     {
         var writer = new IdlWriter();
-        var documents = new List<JsonDocument>();
-        try
+        var written = new Dictionary<string, NamedSchema>(StringComparer.Ordinal);
+        foreach (var type in types)
         {
-            var written = new Dictionary<string, NamedSchema>(StringComparer.Ordinal);
-            foreach (var type in types)
-            {
-                written[type.FullName] = type;
-                documents.Add(JsonDocument.Parse(type.ToJson()));
-                writer.Collect(documents[documents.Count - 1].RootElement, null);
-            }
-
-            var ns = writer._types.Select(t => NamespaceOf(t.FullName)).FirstOrDefault();
-            writer.WriteNamespace(ns);
-            writer.WriteTypes(ns);
-            var text = writer._text.ToString();
-
-            // Two definitions of one name differ here too: only the first was written.
-            var file = Read(text);
-            foreach (var pair in written)
-            {
-                _ = file.TryGetType(pair.Key, out var read);
-                IdlWriterCheck.Same(pair.Value.ToJson(), read!.ToJson());
-            }
-
-            return text;
+            written[type.FullName] = type;
+            using var document = JsonDocument.Parse(type.ToJson());
+            writer.Collect(document.RootElement.Clone(), null);
         }
-        finally
+
+        var ns = writer._types.Select(t => NamespaceOf(t.FullName)).FirstOrDefault();
+        writer.WriteNamespace(ns);
+        writer.WriteTypes(ns);
+        var text = writer._text.ToString();
+
+        // Two definitions of one name differ here too: only the first was written.
+        var file = Read(text);
+        foreach (var pair in written)
         {
-            documents.ForEach(document => document.Dispose());
+            _ = file.TryGetType(pair.Key, out var read);
+            IdlWriterCheck.Same(pair.Value.ToJson(), read!.ToJson());
         }
+
+        return text;
     }
 
     // Defaults were checked, or deliberately not, when the schema was made.
