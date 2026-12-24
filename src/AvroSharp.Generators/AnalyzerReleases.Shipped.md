@@ -38,3 +38,27 @@ AVROGEN115 | AvroSharp | Error | A member is init-only
 AVROGEN116 | AvroSharp | Error | An enum used by an [AvroSerializable] type has values other than 0, 1, 2 and so on
 AVROGEN117 | AvroSharp | Error | A member has the name of a member the generator adds
 AVROGEN118 | AvroSharp | Error | Code generation failed for an [AvroSerializable] type
+
+## Release 1.3.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+AVROGEN007 | AvroSharp | Warning | A warning in an Avro IDL file, such as an out-of-place documentation comment
+AVROGEN119 | AvroSharp | Error | A converter of a member does not fit it, or does not convert from an Avro value
+AVROGEN120 | AvroSharp | Error | [AvroFlatten] does not fit a member: not an [AvroSerializable] class, nullable, or flattened into itself
+
+## Release 1.4.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+AVROGEN008 | AvroSharp | Error | AvroSharpUnionTypes is union, but the project has no C# union types: C# 15 and UnionAttribute
+
+### Removed Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+AVROGEN115 | AvroSharp | Error | A member is init-only, which [AvroSerializable] types may have now

@@ -1,6 +1,6 @@
 # Roadmap
 
-The live status of each milestone. The milestones and their exit criteria come from [design.md §11](design.md#11-phased-roadmap-each-milestone-ends-with-a-tagged-pre-release); the GitHub milestones and issues are the source of truth for open work. Last updated 2026-10-02.
+The live status of each milestone. The milestones and their exit criteria come from [design.md §11](design.md#11-phased-roadmap-each-milestone-ends-with-a-tagged-pre-release); the GitHub milestones and issues are the source of truth for open work. Last updated 2026-12-24.
 
 | Milestone | Status | Open work |
 |---|---|---|
@@ -11,7 +11,7 @@ The live status of each milestone. The milestones and their exit criteria come f
 | M3: schema resolution | Done | |
 | M4: attribute generator and `AvroSerializer<T>` | Done (1.0.0-rc.1) | #31: `[AvroSerializable]` and `AvroTypes`, designed in #180 and built in #181. `init`-only members, positional records, nested types, arrays, read-only collection interfaces, narrow integers, enums with any values and structs came in 1.4.0 (#305) ([design §6.5.5](design.md#655-scope-of-the-first-version-and-what-comes-later)) |
 | M5: container files, codecs, single-object encoding | Done | |
-| M6: CLI tool and protocols | Started | The `avrosharp` tool (`gen`, `schema canonical`, `schema fingerprint`) ships in 0.2.0, and `schema compat` in 1.0.0-rc.1 (#165), and the `file` commands in 1.x (#172); protocols are open (#33) |
+| M6: CLI tool and protocols | Done, except what #33 keeps open | The `avrosharp` tool (`gen`, `schema canonical`, `schema fingerprint`) ships in 0.2.0, and `schema compat` in 1.0.0-rc.1 (#165), the `file` commands (#172) in 1.x, protocols, Avro IDL and `migrate` in 1.3.0, and `schema toidl`, field selection, filters and CSV in 1.4.0 (#306, #307) |
 | M7: hardening and 1.0 | Done (1.0.0) | 1.0.0 was released on 2026-10-02, the first stable release, after 1.0.0-rc.1 on 2026-10-01. The add-on packages are new in it, at the same version. The release checklist was #216. The .NET 11 follow-ups (#222) are partly done in 1.1.0 (the net11.0 targets); additive work is in the 1.x milestone. Done: the docs site and samples (#74, #126), the migration guide (#21), the ecosystem spike (#78), the performance gate fix (#157), package metadata (#66), the package icon and logo (#122), coverage (#75), release workflows (#76), nightly fuzzing (#34), public API before 1.0 (#134), the API freeze and package validation baseline (#73), CI consuming the packages (#136), dev container (#139), performance review (#135), release hardening (#35) |
 | Integrations | Started | #77, [integrations](integrations.md): `AvroSharp.Confluent` (#185), `AvroSharp.KafkaFlow` (#154), `AvroSharp.Azure.SchemaRegistry` (#155) and `AvroSharp.Aws.Glue` with `AvroSharp.Aws.Glue.Kafka` (#156) are new in 1.0.0. The add-on packages live in this repository and are released with AvroSharp at the same version (#77). AvroSharp.Confluent's follow-ups #186 to #203, field rules (#186) and migration rules (#187) among them, are done in 1.1.0; the test and interop gaps (#215) are open in the 1.x milestone. More add-ons are #77. Done: schema references (#80), registry wire framing (#81), the field walker (#82), the spike (#78), the package policy (#83), CEL rules by Avro field names (#191), and the review follow-ups (#211 to #214) |
 

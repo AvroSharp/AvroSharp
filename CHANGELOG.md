@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+More C# types for `[AvroSerializable]` (immutable types, structs, enums with any values, dictionaries with other keys), C# 15 union types, container files on several threads, writing Avro IDL, and field selection, filters and CSV in the command-line tool.
+
 ### Added
 - **AvroSharp:** container files on several threads (#303). `AvroFileReader<T>.ReadAllParallelAsync(maxDegreeOfParallelism)` decompresses and decodes that many blocks at the same time and returns the objects in file order; an error comes after the objects before it, as in sequential reading. `AvroFileWriterOptions.MaxDegreeOfParallelism` compresses that many blocks at the same time and writes the same bytes as one thread does. Both are opt-in. See [docs/getting-started/containers.md](docs/getting-started/containers.md#use-several-threads).
 - **AvroSharp.Generators, AvroSharp.CodeGen and AvroSharp.Tool:** C# 15 union types for Avro unions (#304). With `AvroSharpUnionTypes=union`, `CodeGenUnionType.Union` or `avrosharp gen --union-types union`, the struct generated for a union is a `[Union]` type: a `switch` matches its branches by type, the compiler checks that every branch is covered (and `null`, only where the union has it), and matching doesn't box. It has all the members of `struct`. It needs C# 15, and .NET 11 or a `UnionAttribute` declared in the project; the new diagnostic AVROGEN008 says which is missing. See [docs/code-generation.md](docs/code-generation.md#c-union-types).
@@ -27,6 +31,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - **AvroSharp.Tool:** `file tojson` is far faster on large files (100 to 6 seconds for a million records, into a file on Windows): it wrote each line to the console on its own.
 
 ### Fixed
+- **AvroSharp.Generators:** a value of a `long` or `ulong` enum outside the `int` range could be written as another symbol; a value without a symbol now throws.
 - **AvroSharp.Generators:** an `[AvroSerializable]` type with `required` members generated code that didn't compile (CS9035), and one whose name is a C# keyword (`@event`) made the generator fail. So did a nullable list of an `[AvroDerivedType]` base class, with AVROGEN102.
 - **AvroSharp.Idl:** a default or property of `-0.0` in an IDL file keeps its sign; it was read as the integer 0.
 
@@ -522,7 +527,8 @@ Packages: `AvroSharp`, `AvroSharp.Codecs`, `AvroSharp.CodeGen` and `AvroSharp.Ge
 - Generated code needed C# 9 (`new()` initializers, `??=`, `is { }` and `is not` patterns), so it failed to compile in netstandard2.0 and .NET Framework projects, which default to C# 7.3. It now uses constructs every version accepts, and emits nullable annotations only for C# 8 and later.
 - Invalid UTF-8 inside a JSON string (schema JSON or JSON data) raised `InvalidOperationException` instead of `AvroSchemaException`/`AvroDataException`. Found by the fuzz smoke test.
 
-[Unreleased]: https://github.com/AvroSharp/AvroSharp/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/AvroSharp/AvroSharp/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/AvroSharp/AvroSharp/compare/v1.0.1...v1.1.0

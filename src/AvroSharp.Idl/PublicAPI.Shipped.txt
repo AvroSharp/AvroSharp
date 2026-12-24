@@ -17,3 +17,6 @@ static AvroSharp.Idl.AvroIdl.ParseFile(string! path, AvroSharp.Idl.AvroIdlOption
 static AvroSharp.Idl.AvroIdlOptions.Default.get -> AvroSharp.Idl.AvroIdlOptions!
 AvroSharp.Idl.AvroIdlOptions.ReadFile.get -> System.Func<string!, string?>?
 AvroSharp.Idl.AvroIdlOptions.ReadFile.init -> void
+static AvroSharp.Idl.AvroIdl.Write(AvroSharp.Schemas.AvroProtocol! protocol) -> string!
+static AvroSharp.Idl.AvroIdl.Write(AvroSharp.Schemas.AvroSchema! schema) -> string!
+static AvroSharp.Idl.AvroIdl.Write(System.Collections.Generic.IEnumerable<AvroSharp.Schemas.NamedSchema!>! types) -> string!

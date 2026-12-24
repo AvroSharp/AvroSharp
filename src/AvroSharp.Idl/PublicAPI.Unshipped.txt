@@ -1,4 +1,1 @@
 #nullable enable
-static AvroSharp.Idl.AvroIdl.Write(AvroSharp.Schemas.AvroProtocol! protocol) -> string!
-static AvroSharp.Idl.AvroIdl.Write(AvroSharp.Schemas.AvroSchema! schema) -> string!
-static AvroSharp.Idl.AvroIdl.Write(System.Collections.Generic.IEnumerable<AvroSharp.Schemas.NamedSchema!>! types) -> string!

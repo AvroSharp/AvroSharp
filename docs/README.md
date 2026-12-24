@@ -7,7 +7,7 @@ The documentation site is at **[avrosharp.github.io/AvroSharp](https://avrosharp
 - [Getting started](getting-started/index.md): installing, a first program, and a page per task, each built from a sample: generated types, container files, schema evolution, logical types and JSON.
 - [Guide](../README.md): getting started, the generic data model, container files and codecs, single-object messages and schema registries, and streams.
 - [Code generation](code-generation.md): the `AvroSharp.Generators` source generator: setup, MSBuild properties, type mapping, schema evolution, diagnostics, and moving from avrogen.
-- [Command-line tool](cli.md): `avrosharp gen`, `schema canonical`, `schema fingerprint` and `schema compat`, exit codes, and use in CI.
+- [Command-line tool](cli.md): `avrosharp gen`, the `schema` commands, Avro IDL, reading, filtering and converting container files, `migrate`, exit codes, and use in CI.
 - [Integrations](integrations.md): schema registries and message brokers, AvroSharp.Confluent for Confluent.Kafka, AvroSharp.KafkaFlow for KafkaFlow, AvroSharp.Azure.SchemaRegistry for Azure Schema Registry, and AvroSharp.Aws.Glue for AWS Glue Schema Registry.
 - [Confluent Schema Registry and Kafka](confluent.md): AvroSharp.Confluent's serializers for Confluent.Kafka, their settings, and moving from Confluent's Avro serializer and from Chr.Avro.
 - [KafkaFlow](kafkaflow.md): AvroSharp.KafkaFlow's serializer middleware for KafkaFlow, several record types per topic, and moving from KafkaFlow's Confluent Avro serializer.

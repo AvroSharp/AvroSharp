@@ -8,7 +8,6 @@
     <PackageId>AvroSharp.Migration</PackageId>
     <Description>Analyzers and code fixes that migrate code from Apache.Avro to AvroSharp: schema parsing, fingerprints, and the SpecificDatumWriter/SpecificDatumReader boilerplate of generated types.</Description>
     <PackageTags>$(PackageTags);migration;analyzers;apache-avro</PackageTags>
-    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IncludeBuildOutput>false</IncludeBuildOutput>

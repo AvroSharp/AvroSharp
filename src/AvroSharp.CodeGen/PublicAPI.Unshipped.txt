@@ -1,2 +1,1 @@
 #nullable enable
-AvroSharp.CodeGen.CodeGenUnionType.Union = 2 -> AvroSharp.CodeGen.CodeGenUnionType
