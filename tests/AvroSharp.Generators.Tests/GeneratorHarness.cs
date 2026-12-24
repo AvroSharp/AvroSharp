@@ -20,6 +20,20 @@ internal static class GeneratorHarness
             .Where(path => Path.GetFileName(path).StartsWith("System", StringComparison.Ordinal) || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll")
             .Select(path => MetadataReference.CreateFromFile(path))]);
 
+    /// <summary>C# 15's UnionAttribute, as a project declares it where the framework doesn't have it (before .NET 11).</summary>
+    public const string UnionAttribute =
+#if NET11_0_OR_GREATER
+        "";
+#else
+        """
+        namespace System.Runtime.CompilerServices
+        {
+            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Struct)]
+            internal sealed class UnionAttribute : System.Attribute { }
+        }
+        """;
+#endif
+
     public static CSharpCompilation CreateCompilation(bool referenceAvroSharp = true, params string[] sources) => CreateCompilation(referenceAvroSharp, referenceApache: false, LanguageVersion.Latest, sources);
 
     public static CSharpCompilation CreateCompilation(bool referenceAvroSharp, bool referenceApache, LanguageVersion languageVersion, params string[] sources) =>
@@ -65,9 +79,9 @@ internal static class GeneratorHarness
 
     /// <summary>Runs the generator; returns the generated sources, the generator's diagnostics and the compiler's.</summary>
     public static (ImmutableArray<GeneratedSourceResult> Sources, ImmutableArray<Diagnostic> GeneratorDiagnostics, ImmutableArray<Diagnostic> CompileDiagnostics)
-        Run(IEnumerable<(string Path, string Text)> files, string? avroSharpNamespace = null, bool referenceAvroSharp = true, string? logicalTypes = null, bool apacheCompatible = false, bool referenceApache = false, LanguageVersion languageVersion = LanguageVersion.Latest, string? propertyNames = null, string[]? preprocessorSymbols = null, string? unionTypes = null)
+        Run(IEnumerable<(string Path, string Text)> files, string? avroSharpNamespace = null, bool referenceAvroSharp = true, string? logicalTypes = null, bool apacheCompatible = false, bool referenceApache = false, LanguageVersion languageVersion = LanguageVersion.Latest, string? propertyNames = null, string[]? preprocessorSymbols = null, string? unionTypes = null, string? extraSource = null)
     {
-        var compilation = CreateCompilation(referenceAvroSharp, referenceApache, languageVersion, preprocessorSymbols ?? [], "internal static class Placeholder { }");
+        var compilation = CreateCompilation(referenceAvroSharp, referenceApache, languageVersion, preprocessorSymbols ?? [], extraSource ?? "internal static class Placeholder { }");
         var driver = CreateDriver(files, avroSharpNamespace, logicalTypes, apacheCompatible, languageVersion, propertyNames, preprocessorSymbols, unionTypes).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
         var result = driver.GetRunResult().Results.Single();
         return (result.GeneratedSources, generatorDiagnostics, output.GetDiagnostics());

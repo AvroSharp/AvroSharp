@@ -113,7 +113,7 @@ internal sealed class GenOptions
 
     private readonly Option<string> _unionTypes = new("--union-types")
     {
-        Description = "The C# type of unions with more than one branch besides null: object (default) or struct (a struct generated in the record, with a case per branch). --apache-compatible keeps object.",
+        Description = "The C# type of unions with more than one branch besides null: object (default), struct (a struct generated in the record, with a case per branch) or union (that struct as a C# 15 union type, for .NET 11). --apache-compatible keeps object.",
         DefaultValueFactory = _ => "object",
     };
 
@@ -122,7 +122,7 @@ internal sealed class GenOptions
         AddEntryValidators();
         _typeKind.AcceptOnlyFromAmong("class", "record");
         _collectionType.AcceptOnlyFromAmong("list", "array", "readonlylist");
-        _unionTypes.AcceptOnlyFromAmong("object", "struct");
+        _unionTypes.AcceptOnlyFromAmong("object", "struct", "union");
         _accessibility.AcceptOnlyFromAmong("public", "internal");
         _logicalTypes.AcceptOnlyFromAmong(Native, Raw, Extended);
         _propertyNames.AcceptOnlyFromAmong(Pascal, Avro);
@@ -299,7 +299,12 @@ internal sealed class GenOptions
         TypeKind = string.Equals(result.GetValue(_typeKind), "record", StringComparison.Ordinal) ? CodeGenTypeKind.Record : CodeGenTypeKind.Class,
         Accessibility = string.Equals(result.GetValue(_accessibility), "internal", StringComparison.Ordinal) ? CodeGenAccessibility.Internal : CodeGenAccessibility.Public,
         SealedTypes = !result.GetValue(_unsealed),
-        UnionTypes = string.Equals(result.GetValue(_unionTypes), "struct", StringComparison.Ordinal) ? CodeGenUnionType.Struct : CodeGenUnionType.Object,
+        UnionTypes = result.GetValue(_unionTypes) switch
+        {
+            "struct" => CodeGenUnionType.Struct,
+            "union" => CodeGenUnionType.Union,
+            _ => CodeGenUnionType.Object,
+        },
         CollectionType = result.GetValue(_collectionType) switch
         {
             "array" => CodeGenCollectionType.Array,

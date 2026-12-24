@@ -122,7 +122,7 @@ Set these in the project file (or a `Directory.Build.props`). Each one has the s
 | `AvroSharpTypeKind` | `class`, `record` | `record` makes records C# `record class`es (`--type-kind`): value equality and `with`, member by member, so lists, dictionaries and byte arrays compare by reference. Needs C# 9. |
 | `AvroSharpAccessibility` | `public`, `internal` | `internal` makes the generated types internal (`--accessibility`), for a library that keeps its Avro types to itself. A public type with a field of an internal type is an error (AVROGEN003) that names both. |
 | `AvroSharpCollectionType` | `list`, `array`, `readonlylist` | The C# type of Avro arrays, nested ones too (`--collection-type`): `List<T>` (the default), `T[]` or `IReadOnlyList<T>`. Readers fill a list and copy it to an array once complete, and only reuse a record's `List<T>` (`ReadFrom`). Writers take a `List<T>` or an array from its memory. Not with `AvroSharpApacheCompatible`, whose readers put lists into the fields. |
-| `AvroSharpUnionTypes` | `object`, `struct` | The C# type of unions with more than one branch besides `null` (`--union-types`): `object?` (the default), or a struct generated in the record, with a case for each branch (see [union structs](#union-structs)). `AvroSharpApacheCompatible` keeps `object?`. |
+| `AvroSharpUnionTypes` | `object`, `struct`, `union` | The C# type of unions with more than one branch besides `null` (`--union-types`): `object?` (the default), a struct generated in the record, with a case for each branch (see [union structs](#union-structs)), or that struct as a C# 15 union type (see [C# union types](#c-union-types)). `AvroSharpApacheCompatible` keeps `object?`. |
 | `AvroSharpSealedTypes` | `true`, `false` | `false` leaves records and fixed types unsealed (`--unsealed`), so you can derive from them. Readers still create the generated type, and writers write only its fields. |
 | `AvroSharpWriteBlockSizes` | `true`, `false` | `true` makes the serializers write each array and map that has items as one block with its size in bytes (`--write-block-sizes`), as `GenericDatumWriterOptions.WriteBlockSizes` does, so a reader whose schema leaves the field out skips it without decoding it. Writing costs a copy of each array's and map's encoding. Readers take either encoding whatever this is. Needs C# 8. A project's setting only. |
 
@@ -254,7 +254,7 @@ The C# version and the target framework come from the project: with C# 7.3 (nets
 | `bytes`, `string` | `byte[]`, `string` |
 | `array`, `map` | `List<T>`, `Dictionary<string, T>` |
 | a union of `null` and one type | that type, nullable |
-| other unions | `object?`, or a struct with `AvroSharpUnionTypes=struct` (see [union structs](#union-structs)) |
+| other unions | `object?`, or a struct with `AvroSharpUnionTypes=struct` or `union` (see [union structs](#union-structs)) |
 | `date` | `DateOnly` (`DateTime` without `DateOnly`) |
 | `time-millis`, `time-micros` | `TimeOnly` (`TimeSpan` without `TimeOnly`) |
 | `timestamp-millis`, `timestamp-micros` | `DateTimeOffset` |
@@ -300,6 +300,26 @@ if (order.Payment.TryGetCard(out var paidBy)) { … }
 - **Not here:** with `AvroSharpApacheCompatible`, in `[AvroSerializable]` types (whose members keep the types you declare), and for a schema file that is a union itself.
 
 The generator reports a union whose branches map to the same C# type (for example a `uuid` string and a `uuid` fixed, both `Guid`) as an error, and suggests `AvroSharpLogicalTypes=raw`.
+
+### C# union types
+
+`AvroSharpUnionTypes=union` (new in 1.4.0) generates the same struct as a C# 15 [union type](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/union), so the language's own patterns look at the branches:
+
+```csharp
+var text = order.Payment switch
+{
+    Card card => "card " + card.Number,
+    string cash => cash,
+    null => "none",
+};
+if (order.Payment is Card paidBy) { … }
+```
+
+- **Checked by the compiler:** a `switch` that misses a branch is a warning (CS8509), and one that misses `null` too (CS8655). A union without a `null` branch needs no `null` arm.
+- **No boxing:** patterns call the struct's `TryGetValue` and `HasValue`, not `Value`.
+- **Members:** all those of [union structs](#union-structs), plus a public constructor per branch, `HasValue`, and `TryGetValue` for each branch's type. In a union with `null`, the constructors take `null` too.
+- **Differences to know:** patterns look into the union, so `order.Payment is null` is true for the `null` branch, and testing it for the struct itself (`order.Payment is Order.PaymentUnion`) does not compile (CS8121).
+- **Requirements:** C# 15, and `System.Runtime.CompilerServices.UnionAttribute`, which .NET 11 has. For an older target framework, declare the attribute in the project, as an `internal sealed class` in that namespace. AVROGEN008 says which of the two is missing. In a project that targets several frameworks, set the property for those that have both, or declare the attribute.
 
 To keep one logical type's underlying type, add `"avrosharp.logicalType": "raw"` to its schema, as in `{"type":"long","logicalType":"timestamp-millis","avrosharp.logicalType":"raw"}`. That property becomes a `long`, and the other fields keep their .NET types. `"native"` does the opposite under `AvroSharpLogicalTypes=raw`: that one schema keeps its .NET type. `"extended"` gives one schema AvroSharp's type, as `AvroSharpLogicalTypes=extended` does. Any other value is an error (AVROGEN003). This is for values that .NET's types can't hold but Java reads, such as a `timestamp-millis` of `Long.MaxValue` used as a "never" sentinel. A generated type with a `DateTimeOffset` property fails on such a value, and the error says how to read it. Custom properties are not part of the canonical form, so the schema's fingerprint doesn't change. The setting is not available with `AvroSharpApacheCompatible`.
 
@@ -452,6 +472,7 @@ Inside the type, `AvroTypeInfo` names the generated static property, so the non-
 | AVROGEN005 | Info | A property or type was renamed to avoid a clash with another member or a C# rule (for example `user_id` and `userId` in one record). |
 | AVROGEN006 | Warning | An `AvroSharp…` MSBuild property has a value the generator doesn't recognize, for example `AvroSharpLogicalTypes` set to `rwa`. The message names the property and the value used instead. Also reported for an `AvroSharpNamespaceMap`, `AvroSharpTypeOverrides` or `AvroSharpLogicalTypeConverters` entry that is not valid or repeats a name. |
 | AVROGEN007 | Warning | An Avro IDL file has a doc comment (`/** ... */`) where it documents nothing, as Java's IDL reader warns. |
+| AVROGEN008 | Error | `AvroSharpUnionTypes` is `union`, but the project has no C# union types: its C# version is below 15, or its target framework has no `UnionAttribute` (see [C# union types](#c-union-types)). |
 
 The `[AvroSerializable]` generator reports these at the code. On an error, the type gets no generated code:
 

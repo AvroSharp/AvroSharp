@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **AvroSharp.Generators, AvroSharp.CodeGen and AvroSharp.Tool:** C# 15 union types for Avro unions (#304). With `AvroSharpUnionTypes=union`, `CodeGenUnionType.Union` or `avrosharp gen --union-types union`, the struct generated for a union is a `[Union]` type: a `switch` matches its branches by type, the compiler checks that every branch is covered (and `null`, only where the union has it), and matching doesn't box. It has all the members of `struct`. It needs C# 15, and .NET 11 or a `UnionAttribute` declared in the project; the new diagnostic AVROGEN008 says which is missing. See [docs/code-generation.md](docs/code-generation.md#c-union-types).
+
 ## [1.3.0] - 2026-12-12
 
 Features from a review against Apache Avro and avro-rs: type overrides, converters for logical types, union structs, class hierarchies, Avro protocols and IDL (the new AvroSharp.Idl package), sized array and map blocks, and the migration from Apache.Avro (the new AvroSharp.Migration package and `avrosharp migrate`). Also a System.Text.Json security update on .NET Standard.

@@ -22,7 +22,10 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <see cref="CodeGenUnionType.Struct"/>, outside the Apache.Avro compatibility mode and the types of
     /// <c>[AvroSerializable]</c>, whose members have the types the user declared.
     /// </summary>
-    public bool StructUnions => !declaredTypes && options.UnionTypes == CodeGenUnionType.Struct && !options.ApacheCompatible;
+    public bool StructUnions => !declaredTypes && options.UnionTypes is CodeGenUnionType.Struct or CodeGenUnionType.Union && !options.ApacheCompatible;
+
+    /// <summary>Gets whether those structs are C# 15 union types (<see cref="CodeGenUnionType.Union"/>).</summary>
+    public bool LanguageUnions => StructUnions && options.UnionTypes == CodeGenUnionType.Union;
 
     /// <summary>
     /// Gets the C# type a declared type gives a union of records (a base class of its branches, #270), or
