@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Pinned to Confluent 2.14.0 (ConfluentVersion, Directory.Packages.props), the newest Chr.Avro.Confluent takes.
+    exclude-paths:
+      - "bench/AvroSharp.Confluent.Benchmarks/**"
     # A dependency goes to the first group that matches it.
     groups:
       # What AvroSharp.Codecs ships on. A bump raises every consumer's lowest version, so it is a pull request of its
