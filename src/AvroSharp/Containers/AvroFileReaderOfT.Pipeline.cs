@@ -147,11 +147,19 @@ public sealed partial class AvroFileReader<T>
         }
     }
 
-    // Takes ownership of the raw block (the next block rents a new buffer) and decompresses it into a buffer of its own.
-    private Block TakeBlock(long count, int size)
+    // Takes ownership of the raw block (the next block rents a new buffer) and decompresses it.
+    private Block TakeBlock(long count, int size) => OpenBlock(TakeRaw(), count, size);
+
+    private byte[] TakeRaw()
     {
         var raw = _raw;
         _raw = [];
+        return raw;
+    }
+
+    // Decompresses a raw block into a buffer of its own. It changes nothing in the reader, so blocks can be opened in parallel.
+    private Block OpenBlock(byte[] raw, long count, int size)
+    {
         if (ReferenceEquals(_codec, AvroCodec.Null))
         {
             CheckObjectCount(count, size);

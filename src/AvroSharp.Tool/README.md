@@ -40,7 +40,7 @@ It writes one `.g.cs` file per named type, in folders for its namespace (`Genera
   | `--accessibility public\|internal` | Public (default) or internal types. |
   | `--unsealed` | Records and fixed types are not sealed. |
   | `--collection-type list\|array\|readonlylist` | Avro arrays as `List<T>` (default), `T[]` or `IReadOnlyList<T>`. |
-  | `--union-types object\|struct` | Unions with more than one branch besides `null` as `object?` (default), or as a struct with a case per branch. |
+  | `--union-types object\|struct\|union` | Unions with more than one branch besides `null` as `object?` (default), as a struct with a case per branch, or as that struct made a C# 15 union type. |
   | `--write-block-sizes` | Arrays and maps written with their sizes, so readers that leave them out skip them (C# 8+). |
   | `--language-version <n>` | The C# version the code may use (default 14). |
 
@@ -66,6 +66,14 @@ cat user.avsc | avrosharp schema canonical -
 ```
 
 The results are those of [`AvroSchema.CanonicalForm`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Schemas.AvroSchema.CanonicalForm.html) and [`SchemaFingerprint`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Schemas.SchemaFingerprint.html) in the library. Several files or folders give one `path: result` line each. Schemas that use types from other files name them with `--reference` (`-r`).
+
+## schema toidl: Avro IDL from schemas
+
+```shell
+avrosharp schema toidl event.avsc -o event.avdl      # or a protocol (.avpr), or several schemas
+```
+
+Reading the IDL back gives the same schema. What IDL can't express is an error that names it.
 
 ## schema compat: can one schema read another's data
 

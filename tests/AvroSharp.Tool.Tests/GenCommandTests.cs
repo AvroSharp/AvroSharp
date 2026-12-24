@@ -400,12 +400,16 @@ public class GenCommandTests
         var schema = tool.Write("pay.avsc", """{"type":"record","name":"Pay","namespace":"shop","fields":[{"name":"by","type":["null","string","long"]}]}""");
 
         var result = ToolRunner.Run("gen", schema, "-o", tool.PathOf("out"), "--union-types", "struct");
+        var union = ToolRunner.Run("gen", schema, "-o", tool.PathOf("union"), "--union-types", "union");
         var wrong = ToolRunner.Run("gen", schema, "-o", tool.PathOf("wrong"), "--union-types", "class");
 
         await Assert.That(result.ExitCode).IsEqualTo(0);
         var code = File.ReadAllText(tool.PathOf("out/shop/Pay.g.cs"));
         await Assert.That(code).Contains("public global::shop.Pay.ByUnion By { get; set; }");
         await Assert.That(code).Contains("public readonly struct ByUnion ");
+        await Assert.That(code).DoesNotContain("CompilerServices.Union]");
+        await Assert.That(union.ExitCode).IsEqualTo(0);
+        await Assert.That(File.ReadAllText(tool.PathOf("union/shop/Pay.g.cs"))).Contains("[global::System.Runtime.CompilerServices.Union]");
         await Assert.That(wrong.ExitCode).IsEqualTo(2);
     }
 

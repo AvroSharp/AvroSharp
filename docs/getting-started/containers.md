@@ -95,6 +95,29 @@ await using (var reader = await AvroFileReader.OpenGenericAsync(new MemoryStream
 }
 ```
 
+## Use several threads
+
+A large file is mostly compression and decoding, and each block stands on its own, so both can run on several threads (new in 1.4.0). [`ReadAllParallelAsync`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileReader-1.ReadAllParallelAsync.html) decompresses and decodes up to that many blocks at the same time and returns the records in file order. [`AvroFileWriterOptions.MaxDegreeOfParallelism`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileWriterOptions.MaxDegreeOfParallelism.html) compresses that many blocks at the same time and writes the same file as one thread would:
+
+```csharp
+var parallelOptions = new AvroFileWriterOptions { Codec = ZstandardCodec.Default, MaxDegreeOfParallelism = 4 };
+byte[] writtenInParallel = WriteFile(schema, pageViews, parallelOptions);
+
+var readInParallel = new List<GenericRecord>();
+await using (var reader = await AvroFileReader.OpenGenericAsync(new MemoryStream(writtenInParallel), options: readerOptions))
+{
+    await foreach (var value in reader.ReadAllParallelAsync(maxDegreeOfParallelism: 4))
+    {
+        readInParallel.Add(value.AsRecord());
+    }
+}
+```
+
+- **When it helps:** files of many blocks, most of all with xz, bzip2 and deflate. A block is 64 KiB of records by default, so a file smaller than a few hundred KiB gains nothing.
+- **Memory:** reading holds the decoded records of up to one block more than the degree, and writing holds that many more blocks.
+- **Your own codec or read function** is called from several threads at the same time, and must allow it. AvroSharp's codecs, generated types and the generic model do.
+- **Only decompression ahead:** [`ReadAllPipelinedAsync`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileReader-1.ReadAllPipelinedAsync.html) reads and decompresses on one background task and decodes on the caller's thread, for a read function that isn't thread-safe.
+
 ## Append and concatenate
 
 [`AvroFileWriter.OpenAppendGeneric`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFileWriter.OpenAppendGeneric.html) opens an existing file to add records at its end, as log files grow: it reads the header for the schema, the codec and the sync marker, and the file reads as one afterwards. The stream must be readable, writable and seekable. [`AvroFile.Concat`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Containers.AvroFile.Concat.html) joins files of one schema block by block, without decoding the records: blocks of the first file's codec are copied as they are, and the others recompressed, so the uncompressed file and the deflate one here become one uncompressed file:

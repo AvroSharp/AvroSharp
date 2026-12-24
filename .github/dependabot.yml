@@ -4,13 +4,30 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A dependency goes to the first group that matches it.
     groups:
+      # What AvroSharp.Codecs ships on. A bump raises every consumer's lowest version, so it is a pull request of its
+      # own, to be decided on, and not part of the weekly build-only one.
+      codecs:
+        patterns:
+          - "Snappier"
+          - "Snappiest"
+          - "ZstdSharp.Port"
+          - "SharpZipLib"
+          - "Lzma.Net"
+      # The versions the add-ons are tested with. The lowest that each package accepts is a VersionOverride in its
+      # project, and ConfluentVersion's 2.14.0 for the Confluent benchmarks: a bump must leave both alone.
+      integrations:
+        patterns:
+          - "Confluent.*"
+          - "KafkaFlow*"
+          - "Azure.Data.SchemaRegistry"
+          - "AWSSDK.*"
       nuget:
         patterns: ["*"]
-    # These versions are the lowest the shipped packages accept (or, for the add-ons, the test defaults next to the
-    # lowest), so they move by hand: a bump raises every consumer's floor. Patches of the netstandard polyfills still
-    # come through, for advisories.
+    # Always with update-types: an ignore without them hides security updates too.
     ignore:
+      # The lowest versions the .NET Standard builds accept. Patches still come through.
       - dependency-name: "System.Text.Json"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "System.Diagnostics.DiagnosticSource"
@@ -21,22 +38,26 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "System.IO.Hashing"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "System.Memory"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "System.Memory"
-      - dependency-name: "Snappier"
-      - dependency-name: "Snappiest"
-      - dependency-name: "ZstdSharp.Port"
-      - dependency-name: "SharpZipLib"
-      - dependency-name: "Lzma.Net"
+      # The add-ons' ranges end at the next major version.
       - dependency-name: "Confluent.*"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "KafkaFlow*"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "Azure.Data.SchemaRegistry"
+        update-types: ["version-update:semver-major"]
+      # The AWS SDK releases a patch nearly every day.
       - dependency-name: "AWSSDK.*"
+        update-types: ["version-update:semver-major", "version-update:semver-patch"]
       # The source generator runs inside the consumer's compiler, so Roslyn can't be newer than the compiler of the
       # oldest SDK we build with (global.json); a newer one fails with CS9057. Move it with the SDK.
       - dependency-name: "Microsoft.CodeAnalysis.CSharp"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       - dependency-name: "Microsoft.CodeAnalysis.CSharp.Workspaces"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -45,3 +66,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The dev container's image and the samples' broker.
+  - package-ecosystem: docker
+    directory: /.devcontainer
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: docker-compose
+    directory: /samples/Confluent
+    schedule:
+      interval: monthly

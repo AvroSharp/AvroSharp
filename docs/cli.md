@@ -8,6 +8,7 @@ On this page:
 - [schema canonical](#schema-canonical)
 - [schema fingerprint](#schema-fingerprint)
 - [schema compat](#schema-compat)
+- [schema toidl](#schema-toidl)
 - [file: container files](#file-container-files)
 - [datum: values without a container](#datum-values-without-a-container)
 - [Errors and exit codes](#errors-and-exit-codes)
@@ -82,7 +83,7 @@ With `--flat`, all files go into the output folder, named by full name (`Generat
 | `--accessibility public\|internal` | `public` (default), or `internal` types. A public type may not have a field of an internal one. |
 | `--unsealed` | Records and fixed types are not `sealed`, so they can be derived from. |
 | `--collection-type list\|array\|readonlylist` | Avro arrays as `List<T>` (default), `T[]` or `IReadOnlyList<T>`. Not with `--apache-compatible`. |
-| `--union-types object\|struct` | Unions with more than one branch besides `null` as `object?` (default), or as a struct generated in the record with a case for each branch (see [union structs](code-generation.md#union-structs)). `--apache-compatible` keeps `object?`. |
+| `--union-types object\|struct\|union` | Unions with more than one branch besides `null` as `object?` (default), as a struct generated in the record with a case for each branch (see [union structs](code-generation.md#union-structs)), or as that struct made a C# 15 union type (see [C# union types](code-generation.md#c-union-types)). `--apache-compatible` keeps `object?`. |
 | `--write-block-sizes` | The serializers write each array and map with its size in bytes, so readers whose schema leaves it out skip it without decoding it. Writing costs a copy of each array's encoding. C# 8 or later. |
 | `--language-version <n>` | The major C# version the code may use (7 or later, default 14). 7 means C# 7.2 or later, and implies `--no-nullable`. With 11 or later, .NET 8+ targets also get [`IAvroSerializable<T>`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Serialization.IAvroSerializable-1.html). |
 
@@ -136,7 +137,7 @@ avrosharp schema fingerprint user.avsc --algorithm sha256 --format base64
 | `-a`, `--algorithm` | `crc64` (default): the 64-bit CRC-64-AVRO (Rabin) fingerprint that single-object encoding and schema stores use. `md5`, `sha256`: those digests of the canonical form. |
 | `-f`, `--format` | `hex` (default): the bytes as Avro writes them (CRC-64 little-endian, as in single-object encoding). `base64`: the same bytes. `decimal`: the CRC-64 as a signed 64-bit number, as Java prints it (with `crc64` only). |
 
-**Both schema commands** take several files or folders, and then print one `path: result` line each. A schema that uses types from other files names those files with `-r`/`--reference`, which are parsed but not printed:
+**`schema canonical` and `schema fingerprint`** take several files or folders, and then print one `path: result` line each. A schema that uses types from other files names those files with `-r`/`--reference`, which are parsed but not printed:
 
 ```shell
 avrosharp schema fingerprint orders/ -r common.avsc
@@ -178,6 +179,19 @@ The JSON output, for scripts:
 - Two schemas give `writer`, `reader`, `verdict` (`compatible`, `partial` or `incompatible`), `compatible` (whether the check passes, after the options), `incompatibilities` and `warnings`.
 - Each issue has `kind` (camelCase, such as `missingDefault` or `decimalChanged`), `path`, `message`, and `otherPaths` when the same issue is at other paths too.
 - With `--level`, there are `level`, `schema` (the new version), `verdict`, `compatible`, and `checks`. Each check has `previous` (the earlier version's file), `index` (its position, from 0), `direction` (`backward` or `forward`) and that pair's result.
+
+## schema toidl
+
+Writes schemas or a protocol as Avro IDL, the other way from `idl`:
+
+```shell
+avrosharp schema toidl event.avsc -o event.avdl       # schema Event; and every type it uses
+avrosharp schema toidl service.avpr -o service.avdl   # protocol Service { ... }
+avrosharp schema toidl schemas/ -o types.avdl         # several schemas: one IDL file with all their named types
+avrosharp schema toidl order.avsc -r common.avsc      # printed; common.avsc defines types order.avsc uses
+```
+
+Reading the file back gives the same schema or protocol; the tool checks this before it writes the file. The only change is whitespace at the end of a doc. What IDL can't express is an error that names it, such as a doc that contains `*/`, a property name with a space, or an annotated response type (`{"type": "long", "logicalType": "timestamp-micros"}`) of a message. It is [`AvroIdl.Write`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Idl.AvroIdl.Write.html) of [AvroSharp.Idl](https://github.com/AvroSharp/AvroSharp/tree/main/src/AvroSharp.Idl#writing-idl) in code.
 
 ## file: container files
 

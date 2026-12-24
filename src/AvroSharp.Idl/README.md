@@ -42,6 +42,26 @@ An error is an `AvroSchemaException` with the line and column in the IDL file. A
 
 The test suite reads the IDL files of Java's own IdlReader tests and compares the results with the protocols and schemas Java produces for them.
 
+## Writing IDL
+
+[`AvroIdl.Write`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Idl.AvroIdl.Write.html) writes a protocol, a schema or several named types as IDL:
+
+```csharp
+string idl = AvroIdl.Write(schema);     // schema Name; and every named type it uses
+string service = AvroIdl.Write(protocol); // protocol Name { ... }
+string types = AvroIdl.Write([order, customer]); // the types, without a main schema
+```
+
+`Write` reads its own text back and compares it with what it was given, so the text always means the same: names, docs, aliases, defaults, order, logical types and properties. Only whitespace at the end of a doc is lost. What IDL can't express is an `AvroSchemaException` that names it:
+- a doc that contains `*/`;
+- a property whose name isn't an identifier (`a b`), or an integer beyond 64 bits in a property;
+- a type named as one of IDL's own types (`uuid`, `date`);
+- an annotated response type of a message, such as a `long` with the logical type `timestamp-micros`: IDL takes the annotation as the message's;
+- a default that overflows a double (`1e400`);
+- a type without a namespace, used where the namespace has a type of the same name.
+
+Apache Avro's Java `IdlReader` 1.12.2 reads the text as the same schemas, with these exceptions of its own: it fails ("Schema fields not set yet") on some fields with a default whose type uses the record being declared, and version 1.12.0 doesn't take names that start with `_`. From the command line, use `avrosharp schema toidl`.
+
 ## Differences from Java
 
 - A name is resolved in the enclosing namespace, then in the null namespace, as the JSON parsers do; Java's IDL reader looks only in the enclosing namespace.

@@ -90,7 +90,7 @@ Legend: **[src]** = verified by reading the reference source/page during this st
 | `AvroSharp.CodeGen` | Shared codegen engine (schema → C# model → text), used by CLI + generator. netstandard2.0 (must run inside Roslyn). | Yes |
 | `AvroSharp.Tool` | `dotnet tool` (`dnx AvroSharp.Tool gen ...`), System.CommandLine 2.0 GA. | Yes |
 | `AvroSharp.Codecs` | snappy (Snappiest on net8+, Snappier on netstandard, with the CRC-32 trailer), zstandard (ZstdSharp.Port), bzip2 (SharpZipLib) and xz (Lzma.Net) in one package, so a reader of files of unknown codec needs one reference (decided 2026-09-27; was one package per codec) | Yes |
-| `AvroSharp.Idl` | `.avdl` reader → `AvroProtocol` and schemas, as Java's `IdlReader` (1.12) reads it; only AvroSharp's public API | 1.x (first published in 1.3.0, #174) |
+| `AvroSharp.Idl` | `.avdl` reader → `AvroProtocol` and schemas, as Java's `IdlReader` (1.12) reads it, and an IDL writer that checks its text by reading it back (#306); only AvroSharp's public API | 1.x (first published in 1.3.0, #174) |
 | `AvroSharp.Migration` | Analyzers and code fixes from Apache.Avro to AvroSharp (AVROMIG001–006), for the IDE and `dotnet format analyzers`; Roslyn 4.8, so it loads in the .NET 8 SDK; a development dependency | 1.x (first published in 1.3.0, #151) |
 | `AvroSharp.Confluent` | Confluent.Kafka serializers on Confluent's serde base classes and `Confluent.SchemaRegistry`'s client. The wire format is in the core package (`AvroRegistryFraming`). | 1.0 (first published in 1.0.0) |
 | `AvroSharp.KafkaFlow`, `AvroSharp.Azure.SchemaRegistry`, `AvroSharp.Aws.Glue`, `AvroSharp.Aws.Glue.Kafka` | KafkaFlow middleware, Azure Schema Registry, and AWS Glue Schema Registry (with its Confluent.Kafka serializers), released with AvroSharp at the same version (see [integrations](integrations.md)) | 1.0 (first published in 1.0.0) |
@@ -427,12 +427,11 @@ The attributes leave out two things for now:
 **Members:**
 - **Included:** public instance properties with a getter and a setter or `init`, and public fields.
 - **Not included:** static members, indexers, and read-only properties.
-- **`init`-only members:** a type with any of them gets no `IAvroReadable`, because `ReadFrom` would have to assign after construction.
+- **`init`-only members:** a type with any of them gets no `IAvroReadable`, because `ReadFrom` would have to assign after construction (1.4.0, #305).
 
 **Construction:**
 - **The constructor reading uses:** the generator adds a private constructor taking the existing reader marker (`AvroUninitialized`), which skips the property initializers, as generated records do.
-- **What that needs from the type:** the type must not declare a primary constructor (AVROGEN108).
-- **Positional records:** binding fields to constructor parameters is a later step (§6.5.5).
+- **Immutable types** (1.4.0, #305): with a primary constructor or `init`-only members, the readers fill a private struct of the fields (`AvroFieldValues`), passed by reference, and create the value from it once: `new Order(OrderId: value.OrderId) { Note = value.Note }`. The other types' code is unchanged. A primary constructor's parameters bind to members by name, ignoring case, and type; one without a member needs a default value (AVROGEN108).
 
 #### 6.5.3 C# types to Avro
 
@@ -442,8 +441,8 @@ The attributes leave out two things for now:
 | `T?` (value type), or a reference type annotated `?` | `["null", T]`, default `null` | With nullable annotations off, a reference type is not nullable unless it is `[AvroUnion]` or `[AvroDefault("null")]`. |
 | a C# `enum` (any underlying type) | `enum` | Name and namespace from the enum type, or `[AvroName]` on the enum. Symbols in declaration order. Values are written by name, not by number. |
 | an `[AvroSerializable]` class | `record`, by name after its first use | A class without the attribute is an error (AVROGEN111). |
-| `List<T>` | `array` | `T[]`, `IList<T>` and `IReadOnlyList<T>` come later; they need the emitter's collection helpers widened. |
-| `Dictionary<string, T>` | `map` | Other key types are an error (Avro maps have string keys). |
+| `List<T>`, `T[]`, `IReadOnlyList<T>` | `array` | The last two since 1.4.0 (#305), by the code of `AvroSharpCollectionType`, chosen per member. |
+| `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` | Other key types are an error (Avro maps have string keys). |
 | `Guid` | `string`, `uuid` | `[AvroFixed(16)]` makes it `fixed(16)`, `uuid`. |
 | `decimal` | `bytes`, `decimal(p, s)` | Needs `[AvroDecimal]` (AVROGEN103). |
 | `DateOnly` | `int`, `date` | |
@@ -453,7 +452,7 @@ The attributes leave out two things for now:
 | `TimeSpan` | only with `[AvroLogicalType("time-micros")]`, and only on targets without `TimeOnly` | It means a time of day there, as the `.avsc` generator's fallback. Elsewhere use `TimeOnly`. |
 | `short`, `byte`, `char`, unsigned types, `Half`, `Int128`, `BigInteger` | error (AVROGEN102) | Avro has no such types. Widening them silently would make the read value's range a surprise. A later step may allow them with an explicit `[AvroType("int")]`. |
 
-Generic types, and types nested in other types, are errors (AVROGEN107); enums may be nested. A C# enum's values must be 0, 1, 2 and so on, in declaration order, since Avro writes enums by position (AVROGEN116). A schema name defined by two types, or an Avro type reached through two different C# types, is an error (AVROGEN113).
+Generic types are errors (AVROGEN107). A type may be nested in `partial` types since 1.4.0 (#305), when the whole assembly can see it, since a module initializer registers it. A C# enum's values must be 0, 1, 2 and so on, in declaration order, since Avro writes enums by position (AVROGEN116). A schema name defined by two types, or an Avro type reached through two different C# types, is an error (AVROGEN113).
 
 #### 6.5.4 Lookup by type, and primitives (from #31's comments)
 
@@ -498,11 +497,9 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - **Member names** that the generator adds (`Schema`, `Write`, `Read` and the others) are an error on the type (AVROGEN117).
 
 **Later, each additive:**
-- positional records, `init`-only members and constructor binding;
-- nested types;
+- ~~positional records, `init`-only members and constructor binding~~, ~~nested types~~, ~~`T[]` and read-only collection interfaces~~ (1.4.0, #305);
 - enums with any values, mapped by name;
 - ~~`[AvroUnion]` on a base class~~ (1.3.0, #270, with `[AvroDerivedType]` and `[AvroFlatten]`);
-- `T[]` and collection interfaces;
 - structs;
 - narrower integer types with `[AvroType]`;
 - class hierarchies as unions in avro-rs's other representations, internally tagged or tag and content (the union of records is in 1.3.0, #270);
@@ -516,15 +513,15 @@ Generic types, and types nested in other types, are errors (AVROGEN107); enums m
 - AVROGEN104: an invalid Avro name.
 - AVROGEN105: two members with the same Avro name.
 - AVROGEN106: an invalid `[AvroDefault]`.
-- AVROGEN107: a generic type, or one nested in another type.
-- AVROGEN108: a primary constructor.
+- AVROGEN107: a generic type, or one nested in a type that isn't `partial`, or `private`.
+- AVROGEN108: a primary constructor's parameter without a field.
 - AVROGEN109: field order is ambiguous across partial declarations.
 - AVROGEN110: `[AvroUnion]` or `[AvroDerivedType]` doesn't fit the member's type.
 - AVROGEN111: a referenced class is not `[AvroSerializable]`.
 - AVROGEN112: an attribute on a member type it doesn't apply to.
 - AVROGEN113: a schema name collision.
 - AVROGEN114: `DateTime` without a logical type.
-- AVROGEN115: an `init`-only member.
+- AVROGEN115: an `init`-only member (until 1.4.0).
 - AVROGEN116: enum values other than 0, 1, 2 and so on.
 - AVROGEN117: a member with the name of a member the generator adds.
 - AVROGEN118: code generation failed (an internal error, with the message).
@@ -811,12 +808,12 @@ AvroSharp/
 2. **License** — DECIDED: MIT. See Section 13.
 3. **Default typed tier** — DECIDED: source generators only (the schema-file generator in M2.5, the attribute generator in M4). The expression-tree and reflection tiers were dropped, so no reflection runs on serialization paths.
 4. **v1 feature set** — Recommend the scope in Section 0; defer IDL and Confluent to 1.x. IDL is a real parser (~2 weeks) and Confluent brings a Confluent.Kafka dependency and its own release cadence. *Decided later:* IDL stays in 1.x (#174); Confluent and the other add-ons ship in 1.0, in this repository, at AvroSharp's version (§3).
-5. **Codegen union shape** — Recommend generated closed-hierarchy records with `Match` (works on netstandard2.0; no dependency on OneOf). If C# 15 ships native DUs, add an option later. *Deferred past 1.0* (#14, §8.1); *done in 1.3.0* as an opt-in `readonly struct` per union rather than a class hierarchy, which allocates for every value read (`CodeGenUnionType`, which leaves room for C#'s own unions).
+5. **Codegen union shape** — Recommend generated closed-hierarchy records with `Match` (works on netstandard2.0; no dependency on OneOf). If C# 15 ships native DUs, add an option later. *Deferred past 1.0* (#14, §8.1); *done in 1.3.0* as an opt-in `readonly struct` per union rather than a class hierarchy, which allocates for every value read (`CodeGenUnionType`). *C# 15's unions in 1.4.0* (#304): the same struct with `[Union]` and the non-boxing access members, because the compiler's own `union` declarations keep the value in one `object` field.
 6. **Generic model `AvroValue` struct vs `object`** — Recommend `AvroValue` (unboxed) with an `object?` convenience indexer; risk is API unfamiliarity vs Apache's `GenericRecord`; mitigated by providing `IDictionary<string, object?>`-like view. *Shipped:* `AvroValue`, without the `object?` indexer or the dictionary view (table at the top).
 7. **Performance gate on hosted runners** — Noise may cause flaky gates. Recommend ratio-based comparison (AvroSharp vs Apache measured in the same run) for the hard gate, and absolute regression checks only as warnings until a self-hosted or consistent runner is available. *Decided:* benchmarks don't run on hosted runners at all, only locally (§5.4).
 8. **netstandard2.0 surface parity** — Static abstract members unavailable; recommend keeping a registry-based `AvroSerializer.Get<T>()` on all TFMs so code is portable, with the static-abstract fast path as a net8+ bonus. *Shipped:* `AvroTypes` (§6.5.4) is the lookup on every target; `AvroSerializer` stays .NET 8+.
 9. **Strong naming** — DECIDED: yes, with the key pair committed (`build/AvroSharp.snk`) for .NET Framework consumers.
-10. **Dependency policy** — Core has zero third-party runtime deps on net8+; codecs are satellite packages (Snappier 1.3.x, ZstdSharp.Port 0.8.x, both managed — no native binaries, AOT-friendly **[docs]**). *Shipped:* one `AvroSharp.Codecs` package for all four codecs (decisions at the top).
+10. **Dependency policy** — Core has zero third-party runtime deps on net8+; codecs are satellite packages (Snappier 1.3.x, ZstdSharp.Port 0.9.x, both managed — no native binaries, AOT-friendly **[docs]**). *Shipped:* one `AvroSharp.Codecs` package for all four codecs (decisions at the top).
 11. **Bzip2/Xz in 1.0** — DECIDED: in 1.0, on SharpZipLib and Lzma.Net, both managed (decisions at the top).
 12. **Test-data vendoring** — Recommend copying a pinned snapshot of `share/test/data` with a refresh script rather than a submodule of the whole Avro repo.
 
