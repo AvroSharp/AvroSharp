@@ -120,17 +120,18 @@ internal static class IdlCommands
         return true;
     }
 
-    private static int Write(string? path, string json, TextWriter output, TextWriter error)
+    /// <summary>Writes a command's text to a file, or to the output without a path or for <c>-</c>.</summary>
+    public static int Write(string? path, string text, TextWriter output, TextWriter error)
     {
         if (path is null || string.Equals(path, "-", StringComparison.Ordinal))
         {
-            output.WriteLine(json);
+            output.WriteLine(text.TrimEnd('\n'));
             return Cli.Success;
         }
 
         try
         {
-            File.WriteAllText(path, json + "\n", s_utf8);
+            File.WriteAllText(path, text.TrimEnd('\n') + "\n", s_utf8);
             return Cli.Success;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

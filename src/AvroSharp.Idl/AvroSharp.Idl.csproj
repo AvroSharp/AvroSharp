@@ -5,7 +5,7 @@
   <PropertyGroup>
     <RootNamespace>AvroSharp.Idl</RootNamespace>
     <PackageId>AvroSharp.Idl</PackageId>
-    <Description>Avro IDL (.avdl) for AvroSharp: protocols, schemas and imports, read as Apache Avro's Java IdlReader reads them.</Description>
+    <Description>Avro IDL (.avdl) for AvroSharp: protocols, schemas and imports, read as Apache Avro's Java IdlReader reads them, and written.</Description>
     <PackageTags>$(PackageTags);idl;avdl</PackageTags>
     <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
   </PropertyGroup>

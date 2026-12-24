@@ -105,6 +105,50 @@ public class IdlCommandTests
     }
 
     [Test]
+    public async Task SchemaToIdl_WritesASchema_AProtocol_OrSeveralSchemas()
+    {
+        using var tool = new ToolRunner();
+        var money = tool.Write("money.avsc", Money);
+        var line = tool.Write("line.avsc", """{"type":"record","name":"Line","namespace":"shop","fields":[{"name":"price","type":"common.Money"}]}""");
+        var protocol = tool.Write("p.avpr", """{"protocol":"P","namespace":"n","messages":{"ping":{"request":[],"response":"null","one-way":true}}}""");
+        const string LineAndMoney = "record Line {\n  common.Money price;\n}\n\n@namespace(\"common\")\nrecord Money {\n  long cents;\n}\n";
+
+        var one = ToolRunner.Run("schema", "toidl", line, "-r", money, "-o", tool.PathOf("line.avdl"));
+        await Assert.That(one.Error).IsEmpty();
+        await Assert.That(one.ExitCode).IsEqualTo(0);
+        await Assert.That(File.ReadAllText(tool.PathOf("line.avdl"))).IsEqualTo("namespace shop;\n\nschema Line;\n\n" + LineAndMoney);
+
+        var several = ToolRunner.Run("schema", "toidl", line, money);
+        await Assert.That(several.Error).IsEmpty();
+        await Assert.That(several.Output.ReplaceLineEndings("\n")).IsEqualTo("namespace shop;\n\n" + LineAndMoney);
+
+        var service = ToolRunner.Run("schema", "toidl", protocol);
+        await Assert.That(service.Output.ReplaceLineEndings("\n")).IsEqualTo("@namespace(\"n\")\nprotocol P {\n  void ping() oneway;\n}\n");
+
+        var piped = ToolRunner.RunWithInput(Money, "schema", "toidl", "-");
+        await Assert.That(piped.Output).StartsWith("namespace common;");
+    }
+
+    [Test]
+    public async Task SchemaToIdl_ReportsWhatItCannotWrite()
+    {
+        using var tool = new ToolRunner();
+        var money = tool.Write("money.avsc", Money);
+        var doc = tool.Write("doc.avsc", """{"type":"record","name":"R","doc":"a */ b","fields":[]}""");
+        var array = tool.Write("array.avsc", """{"type":"array","items":"int"}""");
+        var protocol = tool.Write("p.avpr", """{"protocol":"P"}""");
+
+        var unsupported = ToolRunner.Run("schema", "toidl", doc, "-o", tool.PathOf("doc.avdl"));
+        await Assert.That(unsupported.ExitCode).IsEqualTo(1);
+        await Assert.That(unsupported.Error).Contains($"{doc}(1,1): error AVROGEN001: Avro IDL can't express the doc of 'R'");
+        await Assert.That(File.Exists(tool.PathOf("doc.avdl"))).IsFalse();
+
+        await Assert.That(ToolRunner.Run("schema", "toidl", money, array).Error).Contains("array.avsc' is not a record, error, enum or fixed type");
+        await Assert.That(ToolRunner.Run("schema", "toidl", protocol, "-r", money).Error).Contains("--reference is for schemas");
+        await Assert.That(ToolRunner.Run("schema", "toidl", money, protocol).ExitCode).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Gen_ReadsIdlFiles_AndTheirImports()
     {
         using var tool = new ToolRunner();

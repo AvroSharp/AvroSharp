@@ -11,12 +11,14 @@ All notable changes to this project are documented here. The format follows [Kee
   - Immutable types: positional records, primary constructors and `init`-only members, also with schema resolution, container files and JSON. AVROGEN115 is gone, and AVROGEN108 now reports only a constructor parameter that has no field. These types have no `ReadFrom` (`IAvroReadable`).
   - `T[]`, `IReadOnlyList<T>` and `IReadOnlyDictionary<string, T>` members.
   - Types nested in other `partial` types.
+- **AvroSharp.Idl and AvroSharp.Tool:** writing Avro IDL (#306). `AvroIdl.Write` writes a protocol, a schema or several named types as IDL, and `avrosharp schema toidl` turns `.avsc` and `.avpr` files into `.avdl`. The text is read back and compared before it is returned, so it always means the same; what IDL can't express is an error that names it. Checked with Apache Avro's Java `IdlReader` on random schemas and on the files of its own tests.
 
 ### Changed
 - **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.4 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
 
 ### Fixed
 - **AvroSharp.Generators:** an `[AvroSerializable]` type with `required` members generated code that didn't compile (CS9035), and one whose name is a C# keyword (`@event`) made the generator fail. So did a nullable list of an `[AvroDerivedType]` base class, with AVROGEN102.
+- **AvroSharp.Idl:** a default or property of `-0.0` in an IDL file keeps its sign; it was read as the integer 0.
 
 ## [1.3.0] - 2026-12-12
 

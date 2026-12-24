@@ -5,14 +5,16 @@ using System.CommandLine;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using AvroSharp.CodeGen;
+using AvroSharp.Idl;
 using AvroSharp.Schemas;
 
 namespace AvroSharp.Tool;
 
 /// <summary>
 /// <c>avrosharp schema canonical|fingerprint</c>: the Parsing Canonical Form and fingerprints of one or more schemas;
-/// <c>avrosharp schema compat</c> is in <see cref="CompatCommand"/>.
+/// <c>avrosharp schema toidl</c>: schemas or a protocol as Avro IDL. <c>avrosharp schema compat</c> is in <see cref="CompatCommand"/>.
 /// </summary>
 internal static class SchemaCommands
 {
@@ -27,9 +29,10 @@ internal static class SchemaCommands
 
     public static Command Create(TextReader input, TextWriter output, TextWriter error)
     {
-        var command = new Command("schema", "Print the Parsing Canonical Form or a fingerprint of schemas, or check whether one schema can read another's data.");
+        var command = new Command("schema", "Print the Parsing Canonical Form or a fingerprint of schemas, write them as Avro IDL, or check whether one schema can read another's data.");
         command.Subcommands.Add(CreateCanonical(input, output, error));
         command.Subcommands.Add(CreateFingerprint(input, output, error));
+        command.Subcommands.Add(CreateToIdl(input, output, error));
         command.Subcommands.Add(CompatCommand.Create(output, error));
         return command;
     }
@@ -112,6 +115,100 @@ internal static class SchemaCommands
         return command;
     }
 
+    private static Command CreateToIdl(TextReader input, TextWriter output, TextWriter error)
+    {
+        var inputs = InputsArgument();
+        inputs.Description = "Schema files (.avsc), folders searched for *.avsc files, one protocol file (.avpr), or - to read a schema or protocol from standard input. One schema becomes the IDL's main schema (schema Type;); several become one IDL file with their named types.";
+        var references = ReferenceOption();
+        references.Description = "Schema files, or folders searched for *.avsc files, that define named types the inputs use. The IDL declares the types that are used. Repeat the option for several.";
+        var outputOption = new Option<string?>("--output", "-o") { Description = "The file to write the IDL to. Omitted or -, it is printed." };
+        var command = new Command("toidl", "Write schemas or a protocol as Avro IDL (.avdl). What IDL can't express is an error.");
+        command.Arguments.Add(inputs);
+        command.Options.Add(references);
+        command.Options.Add(outputOption);
+        command.SetAction(result =>
+        {
+            if (!TryReadInputs(result.GetValue(inputs)!, input, error, out var files)
+                || !TryReadReferences(result.GetValue(references), error, out var referenceFiles)
+                || !TryWriteIdl(files, referenceFiles, error, out var idl))
+            {
+                return Cli.Failure;
+            }
+
+            return IdlCommands.Write(result.GetValue(outputOption), idl, output, error);
+        });
+        return command;
+    }
+
+    private static bool TryWriteIdl(List<(string Path, string Json)> files, List<(string Path, string Json)> references, TextWriter error, out string idl)
+    {
+        idl = string.Empty;
+        var path = files[0].Path;
+        try
+        {
+            if (files.Count == 1 && IsProtocol(files[0].Json))
+            {
+                if (references.Count > 0)
+                {
+                    Diagnostics.Error(error, "--reference is for schemas: a protocol defines the types it uses.");
+                    return false;
+                }
+
+                idl = AvroIdl.Write(AvroProtocol.Parse(files[0].Json));
+                return true;
+            }
+
+            if (!TryParse(files, references, error, out var set))
+            {
+                return false;
+            }
+
+            var schemas = files.ConvertAll(file => (file.Path, Schema: set.SchemasByPath[file.Path]));
+            if (schemas.Count == 1)
+            {
+                idl = AvroIdl.Write(schemas[0].Schema);
+                return true;
+            }
+
+            if (schemas.Find(schema => schema.Schema is not NamedSchema) is { Path: { } unnamed })
+            {
+                Diagnostics.Error(error, $"'{unnamed}' is not a record, error, enum or fixed type: write it alone, as the main schema of its own IDL file.");
+                return false;
+            }
+
+            path = null;
+            idl = AvroIdl.Write(schemas.Select(schema => (NamedSchema)schema.Schema));
+            return true;
+        }
+        catch (AvroSchemaException ex)
+        {
+            if (path is null)
+            {
+                Diagnostics.Error(error, ex.Message);
+            }
+            else
+            {
+                Diagnostics.SchemaError(error, path, ex);
+            }
+
+            return false;
+        }
+    }
+
+    // A protocol, unlike a schema, has a "protocol" member. Invalid JSON is left to the schema parser, for its error.
+    private static bool IsProtocol(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            return document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("protocol", out _);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Parses the inputs with the references, and prints a result for each input.</summary>
     private static int Run(string[] inputs, string[]? references, TextReader input, TextWriter output, TextWriter error, Func<AvroSchema, string> describe)
     {
@@ -120,16 +217,8 @@ internal static class SchemaCommands
             return Cli.Failure;
         }
 
-        // A reference folder may hold the inputs themselves; each file is parsed once.
-        var inputPaths = files.Select(file => FullPath(file.Path)).ToHashSet(PathComparer);
-        var set = SchemaFileSet.Parse(referenceFiles.Where(file => !inputPaths.Contains(FullPath(file.Path))).Concat(files));
-        if (set.Errors.Count > 0)
+        if (!TryParse(files, referenceFiles, error, out var set))
         {
-            foreach (var path in set.Errors.Keys.Order(StringComparer.Ordinal))
-            {
-                Diagnostics.SchemaError(error, path, set.Errors[path], set.GetErrorMessage(path));
-            }
-
             return Cli.Failure;
         }
 
@@ -140,6 +229,19 @@ internal static class SchemaCommands
         }
 
         return Cli.Success;
+    }
+
+    private static bool TryParse(List<(string Path, string Json)> files, List<(string Path, string Json)> references, TextWriter error, out SchemaFileSet set)
+    {
+        // A reference folder may hold the inputs themselves; each file is parsed once.
+        var inputPaths = files.Select(file => FullPath(file.Path)).ToHashSet(PathComparer);
+        set = SchemaFileSet.Parse(references.Where(file => !inputPaths.Contains(FullPath(file.Path))).Concat(files));
+        foreach (var path in set.Errors.Keys.Order(StringComparer.Ordinal))
+        {
+            Diagnostics.SchemaError(error, path, set.Errors[path], set.GetErrorMessage(path));
+        }
+
+        return set.Errors.Count == 0;
     }
 
     private static bool TryReadInputs(string[] inputs, TextReader input, TextWriter error, out List<(string Path, string Json)> files)

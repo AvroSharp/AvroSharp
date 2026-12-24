@@ -67,6 +67,14 @@ cat user.avsc | avrosharp schema canonical -
 
 The results are those of [`AvroSchema.CanonicalForm`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Schemas.AvroSchema.CanonicalForm.html) and [`SchemaFingerprint`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.Schemas.SchemaFingerprint.html) in the library. Several files or folders give one `path: result` line each. Schemas that use types from other files name them with `--reference` (`-r`).
 
+## schema toidl: Avro IDL from schemas
+
+```shell
+avrosharp schema toidl event.avsc -o event.avdl      # or a protocol (.avpr), or several schemas
+```
+
+Reading the IDL back gives the same schema. What IDL can't express is an error that names it.
+
 ## schema compat: can one schema read another's data
 
 ```shell
