@@ -8,7 +8,7 @@
          it. To build and test against the lowest: -p:ConfluentVersion=2.14.0. -->
     <!-- The Confluent benchmarks compare with Chr.Avro.Confluent (archived), which needs [2.14.0, 2.15.0). The path also
          matches the project BenchmarkDotNet generates for them, under artifacts/bin/AvroSharp.Confluent.Benchmarks. -->
-    <ConfluentVersion Condition="'$(ConfluentVersion)' == '' And $(MSBuildProjectDirectory.Contains('AvroSharp.Confluent.Benchmarks'))">2.14.0</ConfluentVersion>
+    <ConfluentVersion Condition="'$(ConfluentVersion)' == '' And $(MSBuildProjectDirectory.Contains('AvroSharp.Confluent.Benchmarks'))">2.16.0</ConfluentVersion>
     <ConfluentVersion Condition="'$(ConfluentVersion)' == ''">2.16.0</ConfluentVersion>
     <!-- The versions the tests use of the add-ons' other dependencies, so CI can also test the lowest each package
          accepts: -p:KafkaFlowVersion=4.0.0 (with ConfluentVersion=2.14.0), -p:AzureSchemaRegistryVersion=1.2.0 and
@@ -21,8 +21,8 @@
   <!-- Build tooling and analyzers -->
   <ItemGroup>
     <PackageVersion Include="MinVer" Version="8.0.0" />
-    <PackageVersion Include="Polyfill" Version="12.0.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.358" />
+    <PackageVersion Include="Polyfill" Version="12.1.0" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.362" />
     <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
@@ -82,7 +82,7 @@
 
   <!-- Tests and benchmarks only; never referenced from src/ (enforced in Directory.Build.targets). -->
   <ItemGroup>
-    <PackageVersion Include="TUnit" Version="1.95.5" />
+    <PackageVersion Include="TUnit" Version="1.95.10" />
     <PackageVersion Include="CsCheck" Version="4.9.1" />
     <PackageVersion Include="Chr.Avro.Json" Version="10.13.1" />
     <PackageVersion Include="Chr.Avro.Confluent" Version="10.13.1" />
