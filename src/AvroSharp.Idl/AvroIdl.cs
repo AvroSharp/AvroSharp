@@ -6,7 +6,7 @@ using AvroSharp.Schemas;
 namespace AvroSharp.Idl;
 
 /// <summary>
-/// Reads Avro IDL (<c>.avdl</c> files), as Apache Avro's Java <c>IdlReader</c> (1.12) reads it: a protocol
+/// Reads and writes Avro IDL (<c>.avdl</c> files). It reads it as Apache Avro's Java <c>IdlReader</c> (1.12) does: a protocol
 /// (<c>protocol Name { ... }</c>), or the schema syntax (<c>namespace</c>, <c>schema</c> and named types without a
 /// protocol), with imports of IDL, protocol (<c>.avpr</c>) and schema (<c>.avsc</c>) files.
 /// </summary>
@@ -52,6 +52,36 @@ public static class AvroIdl
         var fullPath = Path.GetFullPath(path);
         var text = IdlCompiler.ReadFile(fullPath, options) ?? throw new FileNotFoundException($"Could not find the file '{fullPath}'.", fullPath);
         return IdlCompiler.Compile(text, path, options);
+    }
+
+    /// <summary>Writes a protocol as IDL: <c>protocol Name { ... }</c>, with its types and then its messages.</summary>
+    /// <param name="protocol">The protocol.</param>
+    /// <returns>The IDL text, which <see cref="Parse"/> reads as an equal protocol, except for whitespace at the end of a doc.</returns>
+    /// <exception cref="AvroSchemaException">IDL can't express part of the protocol; the message names it.</exception>
+    public static string Write(AvroProtocol protocol)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        return IdlWriter.Write(protocol);
+    }
+
+    /// <summary>Writes a schema as IDL in the schema syntax: <c>schema Name;</c>, then every named type it uses.</summary>
+    /// <param name="schema">The schema, which becomes the file's <see cref="AvroIdlFile.MainSchema"/>.</param>
+    /// <returns>The IDL text, which <see cref="Parse"/> reads as an equal schema, except for whitespace at the end of a doc.</returns>
+    /// <exception cref="AvroSchemaException">IDL can't express part of the schema; the message names it.</exception>
+    public static string Write(AvroSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        return IdlWriter.Write(schema);
+    }
+
+    /// <summary>Writes named types as IDL in the schema syntax, without a main schema, each type once.</summary>
+    /// <param name="types">The types. Those they use are written too.</param>
+    /// <returns>The IDL text, whose <see cref="AvroIdlFile.Types"/> are equal to the types, except for whitespace at the end of a doc.</returns>
+    /// <exception cref="AvroSchemaException">IDL can't express part of a type, or two types with one name differ.</exception>
+    public static string Write(IEnumerable<NamedSchema> types)
+    {
+        ArgumentNullException.ThrowIfNull(types);
+        return IdlWriter.Write(types);
     }
 }
 

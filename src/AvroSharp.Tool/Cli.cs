@@ -63,8 +63,8 @@ internal static class Cli
         var root = new Command(
             "avrosharp",
             """
-            AvroSharp's command-line tool for Apache Avro: generate C# from schema files, convert Avro IDL to JSON, print the canonical form
-            and fingerprint of a schema, check schema compatibility, and work with container files and binary-encoded values.
+            AvroSharp's command-line tool for Apache Avro: generate C# from schema files, convert Avro IDL to JSON and back, print the canonical
+            form and fingerprint of a schema, check schema compatibility, and work with container files and binary-encoded values.
 
             Examples:
               avrosharp gen schemas/ --output Generated/ --namespace Acme.Events
@@ -73,6 +73,7 @@ internal static class Cli
               avrosharp schema canonical user.avsc
               avrosharp schema fingerprint user.avsc --algorithm sha256
               avrosharp schema compat v1.avsc v2.avsc
+              avrosharp schema toidl user.avsc --output user.avdl
               avrosharp file tojson events.avro
               avrosharp file recodec events.avro --codec zstandard -o events.zstd.avro
               avrosharp datum tojson message.bin --schema user.avsc --framing confluent

@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **AvroSharp.Idl and AvroSharp.Tool:** writing Avro IDL (#306). `AvroIdl.Write` writes a protocol, a schema or several named types as IDL, and `avrosharp schema toidl` turns `.avsc` and `.avpr` files into `.avdl`. The text is read back and compared before it is returned, so it always means the same; what IDL can't express is an error that names it. Checked with Apache Avro's Java `IdlReader` on random schemas and on the files of its own tests.
+
+### Fixed
+- **AvroSharp.Idl:** a default or property of `-0.0` in an IDL file keeps its sign; it was read as the integer 0.
+
 ## [1.3.0] - 2026-12-12
 
 Features from a review against Apache Avro and avro-rs: type overrides, converters for logical types, union structs, class hierarchies, Avro protocols and IDL (the new AvroSharp.Idl package), sized array and map blocks, and the migration from Apache.Avro (the new AvroSharp.Migration package and `avrosharp migrate`). Also a System.Text.Json security update on .NET Standard.

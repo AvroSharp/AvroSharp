@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <PackageReference Include="TUnit" />
+    <PackageReference Include="CsCheck" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
   </ItemGroup>
 
@@ -15,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\AvroSharp.Generators.Tests\RandomCodeGenSchemas.cs" Link="RandomCodeGenSchemas.cs" />
     <None Include="..\TestData\apache-avro\idl\**\*" LinkBase="TestData\idl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
