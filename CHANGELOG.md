@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **AvroSharp:** container files on several threads (#303). `AvroFileReader<T>.ReadAllParallelAsync(maxDegreeOfParallelism)` decompresses and decodes that many blocks at the same time and returns the objects in file order; an error comes after the objects before it, as in sequential reading. `AvroFileWriterOptions.MaxDegreeOfParallelism` compresses that many blocks at the same time and writes the same bytes as one thread does. Both are opt-in. See [docs/getting-started/containers.md](docs/getting-started/containers.md#use-several-threads).
+
 ### Changed
 - **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.4 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
 

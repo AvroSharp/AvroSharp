@@ -58,6 +58,7 @@ The suite is in [`bench/AvroSharp.Benchmarks`](https://github.com/AvroSharp/Avro
 | `LogicalTypeBenchmarks` | Converting and coding 1,024 logical values, as generated code does per field: `decimal(18,4)` on bytes and on fixed, `uuid` on a string and on fixed, and `timestamp-micros`. Each logical type and operation is a group with its own Apache.Avro baseline. |
 | `MessageBenchmarks` | Reading one single-object message and one registry-framed message: the schema lookup and the decode. Not gated, since Apache.Avro's C# library has neither. |
 | `ContainerBenchmarks` | Writing and reading a file of 1,000 orders, per codec (null, deflate, snappy, zstandard, bzip2, xz), synchronous, asynchronous and pipelined. |
+| `ParallelContainerBenchmarks` | Writing and reading a file of 50,000 orders with deflate, zstandard and xz, on one thread and with 4 and 8 blocks at the same time (#303). Not gated, since Apache.Avro's C# library has no equivalent. |
 | `SchemaParseBenchmarks` | Parsing a small and a large schema, and parsing plus the CRC-64-AVRO fingerprint, as a schema registry client does. |
 | `BinaryEncodingBenchmarks` | Encoding and decoding 64K random longs, strings and mixed values with the low-level writer and reader ([`AvroWriter`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.IO.AvroWriter.html) and [`AvroReader`](https://avrosharp.github.io/AvroSharp/docs/api/AvroSharp.IO.AvroReader.html)). |
 | `VarintBenchmarks` | 64K varints of each encoded length from 1 to 10 bytes, and of random lengths. |
