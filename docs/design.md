@@ -815,7 +815,7 @@ AvroSharp/
 7. **Performance gate on hosted runners** — Noise may cause flaky gates. Recommend ratio-based comparison (AvroSharp vs Apache measured in the same run) for the hard gate, and absolute regression checks only as warnings until a self-hosted or consistent runner is available. *Decided:* benchmarks don't run on hosted runners at all, only locally (§5.4).
 8. **netstandard2.0 surface parity** — Static abstract members unavailable; recommend keeping a registry-based `AvroSerializer.Get<T>()` on all TFMs so code is portable, with the static-abstract fast path as a net8+ bonus. *Shipped:* `AvroTypes` (§6.5.4) is the lookup on every target; `AvroSerializer` stays .NET 8+.
 9. **Strong naming** — DECIDED: yes, with the key pair committed (`build/AvroSharp.snk`) for .NET Framework consumers.
-10. **Dependency policy** — Core has zero third-party runtime deps on net8+; codecs are satellite packages (Snappier 1.3.x, ZstdSharp.Port 0.8.x, both managed — no native binaries, AOT-friendly **[docs]**). *Shipped:* one `AvroSharp.Codecs` package for all four codecs (decisions at the top).
+10. **Dependency policy** — Core has zero third-party runtime deps on net8+; codecs are satellite packages (Snappier 1.3.x, ZstdSharp.Port 0.9.x, both managed — no native binaries, AOT-friendly **[docs]**). *Shipped:* one `AvroSharp.Codecs` package for all four codecs (decisions at the top).
 11. **Bzip2/Xz in 1.0** — DECIDED: in 1.0, on SharpZipLib and Lzma.Net, both managed (decisions at the top).
 12. **Test-data vendoring** — Recommend copying a pinned snapshot of `share/test/data` with a refresh script rather than a submodule of the whole Avro repo.
 
