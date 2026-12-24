@@ -8,3 +8,9 @@ AvroSharp.Serialization.AvroEntriesAttribute.Name.get -> string?
 AvroSharp.Serialization.AvroEntriesAttribute.Name.set -> void
 AvroSharp.Serialization.AvroEntriesAttribute.Namespace.get -> string?
 AvroSharp.Serialization.AvroEntriesAttribute.Namespace.set -> void
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.EnumWithoutSymbol(System.Enum! value, string! field) -> AvroSharp.AvroException!
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.ReadSByte(ref AvroSharp.IO.AvroReader reader) -> sbyte
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.ReadByte(ref AvroSharp.IO.AvroReader reader) -> byte
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.ReadInt16(ref AvroSharp.IO.AvroReader reader) -> short
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.ReadUInt16(ref AvroSharp.IO.AvroReader reader) -> ushort
+static AvroSharp.Serialization.Generated.AvroGeneratedCode.ReadUInt32(ref AvroSharp.IO.AvroReader reader) -> uint

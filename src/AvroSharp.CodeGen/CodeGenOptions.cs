@@ -144,4 +144,10 @@ public sealed class CodeGenOptions
     /// attribute-driven generator's <c>[AvroFixed]</c>), rather than generated wrapper types.
     /// </summary>
     internal IReadOnlyCollection<string>? ByteArrayFixed { get; init; }
+
+    /// <summary>
+    /// Gets whether <c>"avrosharp.type"</c> gives an <c>int</c> or <c>long</c> a narrower C# type, as the
+    /// attribute-driven generator writes it for a member of one.
+    /// </summary>
+    internal bool NarrowIntegers { get; init; }
 }

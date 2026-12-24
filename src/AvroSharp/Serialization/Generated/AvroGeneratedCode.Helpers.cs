@@ -569,6 +569,52 @@ public static partial class AvroGeneratedCode
     public static int CheckEnumOrdinal(int ordinal, int symbolCount, string field) =>
         (uint)ordinal < (uint)symbolCount ? ordinal : throw EnumOutOfRange(ordinal, symbolCount, field);
 
+    /// <summary>Creates the error for a C# enum value that is none of the enum's members, so it has no symbol.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="field">The field, as <c>Record.field</c>.</param>
+    public static AvroException EnumWithoutSymbol(Enum value, string field) =>
+        new($"Field '{field}': the enum value {value} has no symbol.");
+
+    /// <summary>Reads an <c>int</c> as an <c>sbyte</c>, checking its range.</summary>
+    /// <param name="reader">The reader.</param>
+    public static sbyte ReadSByte(ref AvroReader reader)
+    {
+        var value = reader.ReadInt();
+        return value is >= sbyte.MinValue and <= sbyte.MaxValue ? (sbyte)value : throw IntegerOutOfRange(value, "sbyte");
+    }
+
+    /// <summary>Reads an <c>int</c> as a <c>byte</c>, checking its range.</summary>
+    /// <param name="reader">The reader.</param>
+    public static byte ReadByte(ref AvroReader reader)
+    {
+        var value = reader.ReadInt();
+        return value is >= byte.MinValue and <= byte.MaxValue ? (byte)value : throw IntegerOutOfRange(value, "byte");
+    }
+
+    /// <summary>Reads an <c>int</c> as a <c>short</c>, checking its range.</summary>
+    /// <param name="reader">The reader.</param>
+    public static short ReadInt16(ref AvroReader reader)
+    {
+        var value = reader.ReadInt();
+        return value is >= short.MinValue and <= short.MaxValue ? (short)value : throw IntegerOutOfRange(value, "short");
+    }
+
+    /// <summary>Reads an <c>int</c> as a <c>ushort</c>, checking its range.</summary>
+    /// <param name="reader">The reader.</param>
+    public static ushort ReadUInt16(ref AvroReader reader)
+    {
+        var value = reader.ReadInt();
+        return value is >= ushort.MinValue and <= ushort.MaxValue ? (ushort)value : throw IntegerOutOfRange(value, "ushort");
+    }
+
+    /// <summary>Reads a <c>long</c> as a <c>uint</c>, checking its range.</summary>
+    /// <param name="reader">The reader.</param>
+    public static uint ReadUInt32(ref AvroReader reader)
+    {
+        var value = reader.ReadLong();
+        return value is >= uint.MinValue and <= uint.MaxValue ? (uint)value : throw IntegerOutOfRange(value, "uint");
+    }
+
     /// <summary>Converts a <c>date</c> (days since 1970-01-01) to a day number (days since 0001-01-01), checking its range.</summary>
     /// <param name="days">The days since the Unix epoch.</param>
     public static int DayNumberFromDays(int days)
@@ -623,6 +669,9 @@ public static partial class AvroGeneratedCode
         var record = (RecordSchema)schema;
         return new($"Field '{record.FullName}.{record.Fields[fieldPos].Name}' holds {expectedType}; a {(value is null ? "null" : "value of type " + value.GetType().FullName)} cannot be put into it.");
     }
+
+    private static AvroDataException IntegerOutOfRange(long value, string type) =>
+        new($"The number {value} is outside the range of {type}.");
 
     private static AvroException EnumOutOfRange(int ordinal, int symbolCount, string field) =>
         new($"Field '{field}': the enum value {ordinal} is not a symbol ({symbolCount} symbols).");

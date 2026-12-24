@@ -51,6 +51,12 @@ internal static class LogicalTypes
     /// </summary>
     public const string ConverterProperty = "avrosharp.converter";
 
+    /// <summary>
+    /// The schema property with the C# type of a declared member that is narrower than its Avro type, such as
+    /// <c>"short"</c> on an <c>int</c> (<see cref="CodeGenOptions.NarrowIntegers"/>).
+    /// </summary>
+    public const string TypeProperty = "avrosharp.type";
+
     /// <summary>Gets the mapping a schema sets with <see cref="MappingProperty"/>, or <see langword="null"/> when it sets none.</summary>
     /// <exception cref="AvroException">The property is not <c>"raw"</c> or <c>"native"</c>.</exception>
     public static LogicalTypeMapping? MappingOf(AvroSchema schema)
@@ -218,12 +224,29 @@ internal static class LogicalTypes
         };
     }
 
+    // A number held as a narrower C# integer: writing widens it implicitly, reading checks the range.
+    private static LogicalValue? Narrow(AvroSchema schema)
+    {
+        var type = schema.Properties.TryGetValue(TypeProperty, out var value) ? value.GetString() : null;
+        return type switch
+        {
+            "sbyte" => Narrowed("Int", "SByte"),
+            "byte" => Narrowed("Int", "Byte"),
+            "short" => Narrowed("Int", "Int16"),
+            "ushort" => Narrowed("Int", "UInt16"),
+            "uint" => Narrowed("Long", "UInt32"),
+            _ => null,
+        };
+
+        LogicalValue Narrowed(string avro, string name) => new(type!, e => $"writer.Write{avro}({e});", $"{Support}.Read{name}(ref reader)");
+    }
+
     // The mapping of a logical type the runtime knows, under the options, or null for its underlying type.
     private static LogicalValue? BuiltIn(AvroSchema schema, CodeGenOptions options)
     {
         if (schema.LogicalType is not { } logical)
         {
-            return null;
+            return options.NarrowIntegers ? Narrow(schema) : null;
         }
 
         var own = MappingOf(schema);

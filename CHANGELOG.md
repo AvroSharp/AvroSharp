@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows [Kee
   - Immutable types: positional records, primary constructors and `init`-only members, also with schema resolution, container files and JSON. AVROGEN115 is gone, and AVROGEN108 now reports only a constructor parameter that has no field. These types have no `ReadFrom` (`IAvroReadable`).
   - `T[]`, `IReadOnlyList<T>` and `IReadOnlyDictionary<string, T>` members.
   - Types nested in other `partial` types.
+  - Enums with any values, written by name; until now they had to be 0, 1, 2 and so on.
+  - `sbyte`, `byte`, `short`, `ushort` (as `int`) and `uint` (as `long`) members, with a range check when reading.
 - **AvroSharp and AvroSharp.Generators:** `[AvroEntries]` (#308): a dictionary member of an `[AvroSerializable]` type with `int`, `long`, `Guid`, `DateOnly` or enum keys, as an array of key and value records, the form Apache Avro's Java reflection uses. See [docs/code-generation.md](docs/code-generation.md#dictionaries-with-other-keys-avroentries).
 - **AvroSharp.Idl and AvroSharp.Tool:** writing Avro IDL (#306). `AvroIdl.Write` writes a protocol, a schema or several named types as IDL, and `avrosharp schema toidl` turns `.avsc` and `.avpr` files into `.avdl`. The text is read back and compared before it is returned, so it always means the same; what IDL can't express is an error that names it. Checked with Apache Avro's Java `IdlReader` on random schemas and on the files of its own tests.
 - **AvroSharp.Tool:** choosing fields and values in container files, and CSV (#307).

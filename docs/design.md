@@ -452,9 +452,10 @@ The attributes leave out two things for now:
 | `DateTimeOffset` | `long`, `timestamp-micros` | Micros keep .NET's precision best among the logical types that most readers support. `timestamp-millis` by attribute. |
 | `DateTime` | **error unless annotated** (AVROGEN114) | A `DateTime`'s `Kind` makes UTC versus local ambiguous. `[AvroLogicalType("local-timestamp-micros")]` (or `-millis`) for local time; a UTC timestamp is a `DateTimeOffset`. On targets without `DateOnly`, `("date")` too. |
 | `TimeSpan` | only with `[AvroLogicalType("time-micros")]`, and only on targets without `TimeOnly` | It means a time of day there, as the `.avsc` generator's fallback. Elsewhere use `TimeOnly`. |
-| `short`, `byte`, `char`, unsigned types, `Half`, `Int128`, `BigInteger` | error (AVROGEN102) | Avro has no such types. Widening them silently would make the read value's range a surprise. A later step may allow them with an explicit `[AvroType("int")]`. |
+| `sbyte`, `byte`, `short`, `ushort`; `uint` | `int`; `long` | Since 1.4.0 (#305), with a range check when reading. Without an attribute (`[AvroType("int")]` was the first idea): the member's type already states the range, and Java's reflection maps `short` and `byte` to `int` too. `"avrosharp.type"` in the schema tells the generated code. A list of `byte` is an error, since it would be an array of `int`. |
+| `ulong`, `char`, `Half`, `Int128`, `BigInteger` | error (AVROGEN102) | Avro has no type that holds them, or none that is the obvious one. |
 
-Generic types are errors (AVROGEN107). A type may be nested in `partial` types since 1.4.0 (#305), when the whole assembly can see it, since a module initializer registers it. A C# enum's values must be 0, 1, 2 and so on, in declaration order, since Avro writes enums by position (AVROGEN116). A schema name defined by two types, or an Avro type reached through two different C# types, is an error (AVROGEN113).
+Generic types are errors (AVROGEN107). A type may be nested in `partial` types since 1.4.0 (#305), when the whole assembly can see it, since a module initializer registers it. A C# enum with values other than 0, 1, 2 and so on, or on `long` or `ulong`, is written and read through a `switch` between its members and the symbols' positions (1.4.0, #305); the others are cast. A `[Flags]` enum with such values is an error (AVROGEN116). A schema name defined by two types, or an Avro type reached through two different C# types, is an error (AVROGEN113).
 
 #### 6.5.4 Lookup by type, and primitives (from #31's comments)
 
@@ -500,10 +501,10 @@ Generic types are errors (AVROGEN107). A type may be nested in `partial` types s
 
 **Later, each additive:**
 - ~~positional records, `init`-only members and constructor binding~~, ~~nested types~~, ~~`T[]` and read-only collection interfaces~~ (1.4.0, #305);
-- enums with any values, mapped by name;
+- ~~enums with any values, mapped by name~~ (1.4.0, #305);
 - ~~`[AvroUnion]` on a base class~~ (1.3.0, #270, with `[AvroDerivedType]` and `[AvroFlatten]`);
 - structs;
-- narrower integer types with `[AvroType]`;
+- ~~narrower integer types~~ (1.4.0, #305, without an attribute);
 - class hierarchies as unions in avro-rs's other representations, internally tagged or tag and content (the union of records is in 1.3.0, #270);
 - `with`/converters (#119);
 - `avrosharp schema from-type` (#33).
@@ -524,7 +525,7 @@ Generic types are errors (AVROGEN107). A type may be nested in `partial` types s
 - AVROGEN113: a schema name collision.
 - AVROGEN114: `DateTime` without a logical type.
 - AVROGEN115: an `init`-only member (until 1.4.0).
-- AVROGEN116: enum values other than 0, 1, 2 and so on.
+- AVROGEN116: enum values other than 0, 1, 2 and so on (since 1.4.0 only of a `[Flags]` enum).
 - AVROGEN117: a member with the name of a member the generator adds.
 - AVROGEN118: code generation failed (an internal error, with the message).
 - AVROGEN119: a member's converter doesn't fit it (1.3.0, #268).

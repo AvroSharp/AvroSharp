@@ -12,7 +12,7 @@ namespace AvroSharp.CodeGen;
 /// <c>object?</c>, or to a struct generated in its record (<see cref="CodeGenUnionType.Struct"/>), which
 /// <see cref="RegisterUnions"/> names before the record's code is generated.
 /// </remarks>
-internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null, IReadOnlyCollection<AvroSchema>? declaredEntries = null)
+internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null, IReadOnlyCollection<AvroSchema>? declaredEntries = null, IReadOnlyList<DeclaredEnum>? declaredEnums = null)
 {
     private readonly UnionRegistry _registry = unions ?? new UnionRegistry();
     private Dictionary<UnionSchema, UnionStruct> Structs => _registry.Structs;
@@ -223,6 +223,10 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <summary>Gets the key and value record of an array that a declared member holds as a dictionary (#308), or <see langword="null"/>.</summary>
     public RecordSchema? EntryOf(AvroSchema schema) =>
         declaredEntries is not null && declaredEntries.Any(entries => ReferenceEquals(entries, schema)) ? (RecordSchema)((ArraySchema)schema).Items : null;
+
+    /// <summary>Gets the members of a declared enum that is written by name (#305), or <see langword="null"/> when its values are the symbols' positions.</summary>
+    public IReadOnlyList<DeclaredEnumMember>? EnumMembers(EnumSchema schema) =>
+        declaredEnums?.FirstOrDefault(declared => string.Equals(declared.AvroFullName, schema.FullName, System.StringComparison.Ordinal))?.Members;
 
     /// <summary>The array a reader built, as the property's type: a <c>T[]</c> copies it.</summary>
     public string FromList(ArraySchema array, string list) => CollectionOf(array) == CodeGenCollectionType.Array ? list + ".ToArray()" : list;
