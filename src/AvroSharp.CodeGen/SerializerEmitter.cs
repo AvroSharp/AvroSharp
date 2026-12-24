@@ -249,6 +249,12 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
     private void WriteArray(CodeWriter w, ArraySchema array, string expression, string field, bool notNull)
     {
+        if (types.EntryOf(array) is { } entry)
+        {
+            WriteEntries(w, entry, expression, field, notNull);
+            return;
+        }
+
         if (PrimitiveList(array.Items) is { } list)
         {
             w.Line($"{Support}.Write{list}(ref writer, {expression}, {CSharpNames.Literal(field)});");
@@ -289,6 +295,23 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
         w.Open();
         Write(w, array.Items, $"item{n}", field);
+        w.Close();
+        w.Close();
+        w.Line("writer.WriteBlockEnd();");
+        w.Close();
+    }
+
+    // A dictionary as an array of records of a key and a value, written inline: the record has no C# type.
+    private void WriteEntries(CodeWriter w, RecordSchema entry, string expression, string field, bool notNull)
+    {
+        var n = _next++;
+        w.Open();
+        w.Line($"var map{n} = {NotNull(expression, field, notNull)};");
+        w.Open($"if (map{n}.Count > 0)");
+        w.Line($"writer.WriteBlockCount(map{n}.Count);");
+        w.Open($"foreach (var entry{n} in map{n})");
+        Write(w, entry.Fields[0].Schema, $"entry{n}.Key", field);
+        Write(w, entry.Fields[1].Schema, $"entry{n}.Value", field);
         w.Close();
         w.Close();
         w.Line("writer.WriteBlockEnd();");
@@ -435,6 +458,12 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
     private void ReadArray(CodeWriter w, ArraySchema array, string target, bool reuse)
     {
+        if (types.EntryOf(array) is { } entry)
+        {
+            ReadEntries(w, entry, target);
+            return;
+        }
+
         // Only a List<T> is reused; arrays of another type are read into a new list, then converted.
         var existing = reuse && types.CollectionOf(array) == CodeGenCollectionType.List ? target : "null";
         if (PrimitiveList(array.Items) is { } list)
@@ -465,6 +494,30 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         w.Close();
         w.Close();
         w.Line($"{target} = {types.FromList(array, $"items{n}")};");
+        w.Close();
+    }
+
+    // The reverse of WriteEntries; the last entry of a key wins, as in a map.
+    private void ReadEntries(CodeWriter w, RecordSchema entry, string target)
+    {
+        var minimumEntrySize = Int(TypeMapper.MinimumSize(entry));
+        var (key, value) = (entry.Fields[0].Schema, entry.Fields[1].Schema);
+        var (keyType, valueType) = (types.TypeOf(key), types.TypeOf(value));
+        var n = _next++;
+        w.Open();
+        w.Line($"var count{n} = {Support}.ReadBlockItemCount(ref reader, {minimumEntrySize}, 0);");
+        w.Line($"var map{n} = new {TypeMapper.DictionaryType}<{keyType}, {valueType}>({Support}.InitialCapacity(count{n}));");
+        w.Open($"while (count{n} != 0)");
+        w.Open($"for (var i{n} = 0; i{n} < count{n}; i{n}++)");
+        w.Line($"{keyType} key{n};");
+        Read(w, key, $"key{n}");
+        w.Line($"{valueType} value{n};");
+        Read(w, value, $"value{n}");
+        w.Line($"map{n}[key{n}] = value{n};");
+        w.Close();
+        w.Line($"count{n} = {Support}.ReadBlockItemCount(ref reader, {minimumEntrySize}, map{n}.Count);");
+        w.Close();
+        w.Line($"{target} = map{n};");
         w.Close();
     }
 

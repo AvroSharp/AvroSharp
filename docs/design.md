@@ -407,6 +407,7 @@ This covers `AvroSerializer`, `AvroFileReader.Open<T>`, `AvroMessageReader.Creat
 | `[AvroConverter(typeof(C))]` | a member of the converter's `TValue`, or a list or dictionary of it | Reads and writes the value through the converter, as its `TAvro` (1.3.0, #268). `[assembly: AvroLogicalTypeConverter]` does it for every member of a type. |
 | `[AvroUnion(typeof(A), typeof(B), …)]` | property of type `object`, or of a base class or interface of the listed types | A union of the listed record types (and `null` when the member is nullable). Written by the value's runtime type, as `object?` unions are today. On a base type since 1.3.0 (#270). |
 | `[AvroDerivedType(typeof(A))]` | a base class or interface, once per derived type | Every member of the base type (also nullable, and a list's or dictionary's values) is a union of the listed types, in order, as with `[AvroUnion]` (1.3.0, #270). |
+| `[AvroEntries]` | a dictionary member whose keys aren't strings | An array of key and value records, as Java's reflection writes it; `Name` and `Namespace` name the record (1.4.0, #308). |
 | `[AvroFlatten]` | a member of an `[AvroSerializable]` class | The class's fields go into the record in the member's place, as avro-rs's `#[avro(flatten)]` (1.3.0, #270). |
 | `[AvroEnumDefault]` | an enum member | The enum's `default` symbol, for readers that meet an unknown symbol. |
 | `[AvroFieldPosition(n)]` | property, field | The field's position (Avro's own `"order"` is the sort order), needed only when the fields are declared in more than one part of a partial type (see "Field order" below). |
@@ -442,7 +443,8 @@ The attributes leave out two things for now:
 | a C# `enum` (any underlying type) | `enum` | Name and namespace from the enum type, or `[AvroName]` on the enum. Symbols in declaration order. Values are written by name, not by number. |
 | an `[AvroSerializable]` class | `record`, by name after its first use | A class without the attribute is an error (AVROGEN111). |
 | `List<T>`, `T[]`, `IReadOnlyList<T>` | `array` | The last two since 1.4.0 (#305), by the code of `AvroSharpCollectionType`, chosen per member. |
-| `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` | Other key types are an error (Avro maps have string keys). |
+| `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` | Other key types need `[AvroEntries]` (Avro maps have string keys). |
+| dictionaries with `int`, `long`, `Guid`, `DateOnly` or enum keys, with `[AvroEntries]` | `array` of `{key, value}` records | 1.4.0, #308. An attribute, not automatic, since the schema no longer mirrors the C# type. The record's name comes from the member (Java's are hashes). The last entry of a key wins. No `"logicalType": "map"`: Iceberg's also needs its field ids. |
 | `Guid` | `string`, `uuid` | `[AvroFixed(16)]` makes it `fixed(16)`, `uuid`. |
 | `decimal` | `bytes`, `decimal(p, s)` | Needs `[AvroDecimal]` (AVROGEN103). |
 | `DateOnly` | `int`, `date` | |

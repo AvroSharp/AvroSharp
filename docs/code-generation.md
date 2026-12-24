@@ -408,6 +408,7 @@ public partial record Order([property: AvroName("id")] long OrderId, IReadOnlyLi
 | an `[AvroSerializable]` class | `record` |
 | `List<T>`, `T[]`, `IReadOnlyList<T>` | `array`. The interface holds a `List<T>` after reading. |
 | `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` |
+| the same with `int`, `long`, `Guid`, `DateOnly` or enum keys, with `[AvroEntries]` | an `array` of records with a `key` and a `value`. See [dictionaries with other keys](#dictionaries-with-other-keys-avroentries). |
 | `Guid` | `string` with `uuid`, or `fixed(16)` with `uuid` under `[AvroFixed(16)]` |
 | `decimal` with `[AvroDecimal(precision, scale)]` | `bytes` with `decimal`, or `fixed` with `[AvroFixed(size)]` |
 | `DateOnly`, `TimeOnly`, `DateTimeOffset` | `date`, `time-micros`, `timestamp-micros`. `[AvroLogicalType("timestamp-millis")]` and others change it. |
@@ -449,6 +450,23 @@ public abstract class Payment { public int Cents { get; set; } }
 - **`[AvroUnion]` on a member of a base type** lists that member's own branches, instead of the base's list.
 - **A value of a type that isn't listed** is an error when writing, as it is for an `object` union.
 - **A type listed after one it derives from** is an error (AVROGEN110). The value would be written as the earlier type, so list the more derived type first.
+
+### Dictionaries with other keys: `[AvroEntries]`
+
+An Avro map has only string keys. `[AvroEntries]` on a dictionary member with `int`, `long`, `Guid`, `DateOnly` or enum keys writes it as an array of records with the fields `key` and `value`. Apache Avro's Java reflection writes a `Map<Integer, T>` in the same form.
+
+```csharp
+[AvroSerializable] public partial class Catalog
+{
+    [AvroEntries] public Dictionary<int, string> Names { get; set; } = new();   // {"type": "array", "items": {"type": "record", "name": "CatalogNamesEntry", ...}}
+}
+```
+
+- **The member itself:** the dictionary is the member, which may be nullable. One inside a list or another dictionary can't have such keys (AVROGEN102). The values can be anything a list can hold.
+- **The record's name** is the type's name, the member's and `Entry`: `CatalogNamesEntry`. `[AvroEntries(Name = "...", Namespace = "...")]` changes it.
+- **Reading Java's data:** Avro matches records by name, and Java names each of these records itself, for example `PairLongString` or `Pair22979f0435850e5e`. Copy the name from Java's schema into `Name`, or the data is refused because the names differ.
+- **Entries with the same key** are not an error: the last one is kept, as in a map.
+- **Schema changes** of the values resolve as anywhere else.
 
 ### Flattening a member: `[AvroFlatten]`
 
