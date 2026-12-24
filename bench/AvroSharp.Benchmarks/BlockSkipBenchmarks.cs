@@ -83,28 +83,28 @@ public class BlockSkipBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    [BenchmarkCategory("Projection")]
+    [BenchmarkCategory("Projection", Gate.Ungated)]
     public AvroValue Projection_PlainCounts() => _projection.Read(_plain);
 
     [Benchmark]
-    [BenchmarkCategory("Projection")]
+    [BenchmarkCategory("Projection", Gate.Ungated)]
     public AvroValue Projection_SizedBlocks() => _projection.Read(_sized);
 
     // Reading everything: what a sized block costs a reader that wants the items (one more varint per block).
     [Benchmark(Baseline = true)]
-    [BenchmarkCategory("Full")]
+    [BenchmarkCategory("Full", Gate.Ungated)]
     public AvroValue Full_PlainCounts() => _full.Read(_plain);
 
     [Benchmark]
-    [BenchmarkCategory("Full")]
+    [BenchmarkCategory("Full", Gate.Ungated)]
     public AvroValue Full_SizedBlocks() => _full.Read(_sized);
 
     // Writing: the sizes cost a copy of each array's encoding.
     [Benchmark(Baseline = true)]
-    [BenchmarkCategory("Write")]
+    [BenchmarkCategory("Write", Gate.Ungated)]
     public byte[] Write_PlainCounts() => _plainWriter.WriteToArray(_value);
 
     [Benchmark]
-    [BenchmarkCategory("Write")]
+    [BenchmarkCategory("Write", Gate.Ungated)]
     public byte[] Write_SizedBlocks() => _sizedWriter.WriteToArray(_value);
 }

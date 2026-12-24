@@ -48,7 +48,7 @@ All of them are built from this repository and released together, at the same ve
 ## Goals
 
 - Complete Avro 1.12 support: schemas, binary and JSON encoding, schema resolution, object container files, single-object encoding, canonical form and fingerprints, and all logical types.
-- Faster than Apache.Avro on every scenario in the benchmark suite, with no more allocations. This is a release gate: generated records read 3.95× and write 6.18× faster, and container files read up to 22× faster ([benchmarks](docs/benchmarks.md), [compared with Apache.Avro](docs/apache-avro.md)).
+- Faster than Apache.Avro on every scenario in the benchmark suite, with no more allocations. This is a release gate: generated records read 4.50× and write 7.04× faster, and container files read up to 9.4× faster ([benchmarks](docs/benchmarks.md), [compared with Apache.Avro](docs/apache-avro.md)).
 - Serialization code produced by source generators: no reflection, Native AOT and trimming compatible.
 - Async-first, low-allocation I/O over `Span<T>`, `IBufferWriter<byte>`, `ReadOnlySequence<byte>` and streams.
 - Every codec in the specification (`null`, `deflate`, `snappy`, `bzip2`, `xz`, `zstandard`), implemented with fully managed libraries.
@@ -274,17 +274,18 @@ avrosharp schema compat v1.avsc v2.avsc
 
 ## Benchmarks
 
-Measured against Apache.Avro 1.12.2 with BenchmarkDotNet (i7-12800H, .NET 10, 2026-09-28); every AvroSharp benchmark is faster and allocates no more:
+Measured against Apache.Avro 1.12.2 with BenchmarkDotNet (EPYC 7543, .NET 10, 2026-12-24); every AvroSharp benchmark is faster and allocates no more:
 
 | Area | Faster than Apache.Avro |
 |---|---|
-| Records, generated code | read 3.95×, write 6.18× |
-| Records, generic model | read 1.95×, write 3.93× |
-| Schema evolution, generated code | 2.72× |
-| Container reads | 2.90–7.36× (null, deflate, snappy, zstandard), up to 22.39× (xz) |
-| Container writes | 3.46–10.35× (all codecs but bzip2) |
+| Records, generated code | read 4.50×, write 7.04× |
+| Records, `[AvroSerializable]` types | read 4.78×, write 7.17× |
+| Records, generic model | read 3.04×, write 4.47× |
+| Schema evolution, generated code | 3.05× |
+| Container reads | 4.46–8.85× (null, deflate, snappy), 6.45–9.41× (xz) |
+| Container writes | 4.60–9.72× (null, deflate, snappy), 1.61–1.67× (xz) |
 
-Types written in C# with `[AvroSerializable]` run the same serializers as generated code. On an EPYC 7543 (2026-10-01), their records read 4.7× and write 7.2× faster than Apache.Avro's.
+Types written in C# with `[AvroSerializable]` run the same serializers as generated code.
 
 [The benchmarks page](docs/benchmarks.md) has every area, what is measured, and how to run the suite yourself. [AvroSharp and Apache.Avro](docs/apache-avro.md) covers the other differences, and how to migrate.
 

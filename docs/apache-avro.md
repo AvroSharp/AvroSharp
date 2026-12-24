@@ -18,7 +18,7 @@ On this page:
 
 | | AvroSharp | Apache.Avro 1.12.2 |
 |---|---|---|
-| Speed | faster on every benchmark: records 1.95–6.18×, container reads up to 22×, schema parsing up to 2.07× ([benchmarks](benchmarks.md)) | the baseline |
+| Speed | faster on every benchmark: records 3.04–7.17×, container reads up to 9.4×, schema parsing up to 2.90× ([benchmarks](benchmarks.md)) | the baseline |
 | Allocations | no more than Apache.Avro on any benchmark; a container file written with under 6 KB (except with xz) | 5.7 MB for the same container file |
 | Code generation | a source generator: types are generated while the project builds ([guide](code-generation.md)); or the `avrosharp` tool ([CLI](cli.md)) | the `avrogen` tool |
 | Serializers | generated, with no reflection; Native AOT and trimming compatible, checked by a Native AOT build in CI | specific reader and writer driven by the schema and reflection at run time |
@@ -32,11 +32,11 @@ On this page:
 
 ## Speed and allocations
 
-A release requires every AvroSharp benchmark to be faster than its Apache.Avro counterpart and to allocate no more ([the performance gate](benchmarks.md#the-performance-gate)). On the last full run written up (i7-12800H, .NET 10):
+A release requires every AvroSharp benchmark to be faster than its Apache.Avro counterpart and to allocate no more ([the performance gate](benchmarks.md#the-performance-gate)). On the last full run written up (EPYC 7543, .NET 10):
 
-- **Generated records** read 3.95× and write 6.18× faster; the generic model reads 1.95× and writes 3.93× faster.
-- **Container files** read 2.9–7.4× faster with the fast codecs, and up to 22× with xz; writes are 3.5–10× faster.
-- **Reading an older schema version** is 2.72× faster with generated code.
+- **Generated records** read 4.50× and write 7.04× faster; the generic model reads 3.04× and writes 4.47× faster.
+- **Container files** read 4.5–8.9× faster with the null, deflate and snappy codecs, and up to 9.4× with xz; their writes are 4.6–9.7× faster, and 1.6× with xz.
+- **Reading an older schema version** is 3.05× faster with generated code.
 - **Writes allocate close to nothing**: under 6 KB for a whole container file, against 5.7 MB (xz takes 777 KB).
 
 Where the gain comes from:

@@ -27,7 +27,7 @@ More C# types for `[AvroSerializable]` (immutable types, structs, enums with any
   See [docs/cli.md](docs/cli.md#fields-and-filters).
 
 ### Changed
-- **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.4 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
+- **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.5 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
 - **AvroSharp.Tool:** `file tojson` is far faster on large files (100 to 6 seconds for a million records, into a file on Windows): it wrote each line to the console on its own.
 
 ### Fixed
