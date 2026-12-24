@@ -183,11 +183,11 @@ public static class CSharpCodeGenerator
     /// <param name="records">Every record that they use, themselves included, for the C# names of their types.</param>
     /// <param name="enums">The C# enums the records use.</param>
     /// <param name="options">Options; <see cref="CodeGenOptions.ByteArrayFixed"/> names the fixed types held as <c>byte[]</c>.</param>
-    /// <param name="unionTypes">The C# type of each union that a declared member gives a base class of its branches (#270).</param>
-    internal static IReadOnlyList<GeneratedSource> GenerateDeclared(IReadOnlyList<DeclaredRecord> generate, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, IReadOnlyDictionary<UnionSchema, string>? unionTypes = null)
+    /// <param name="memberTypes">What the members' types say that the schemas don't.</param>
+    internal static IReadOnlyList<GeneratedSource> GenerateDeclared(IReadOnlyList<DeclaredRecord> generate, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, DeclaredMemberTypes? memberTypes = null)
     {
         ValidateLanguage(options);
-        var (names, types) = DeclaredMapping(records, enums, options, unionTypes);
+        var (names, types) = DeclaredMapping(records, enums, options, memberTypes);
         var version = Version();
         return [.. generate.Select(record => new GeneratedSource(
             record.Schema.FullName + ".g.cs",
@@ -199,13 +199,13 @@ public static class CSharpCodeGenerator
     /// Gets the C# type that each field's member must have for its schema, as the serializers read and write it, so
     /// the attribute-driven generator can check the user's members before generating.
     /// </summary>
-    internal static IReadOnlyList<string> DeclaredFieldTypes(DeclaredRecord record, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, IReadOnlyDictionary<UnionSchema, string>? unionTypes = null)
+    internal static IReadOnlyList<string> DeclaredFieldTypes(DeclaredRecord record, IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, DeclaredMemberTypes? memberTypes = null)
     {
-        var (_, types) = DeclaredMapping(records, enums, options, unionTypes);
+        var (_, types) = DeclaredMapping(records, enums, options, memberTypes);
         return [.. record.Schema.Fields.Select(field => types.TypeOf(field.Schema))];
     }
 
-    private static (CSharpNames Names, TypeMapper Types) DeclaredMapping(IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, IReadOnlyDictionary<UnionSchema, string>? unionTypes)
+    private static (CSharpNames Names, TypeMapper Types) DeclaredMapping(IReadOnlyList<DeclaredRecord> records, IReadOnlyList<DeclaredEnum> enums, CodeGenOptions options, DeclaredMemberTypes? memberTypes)
     {
         var names = new CSharpNames(options);
         foreach (var record in records)
@@ -218,7 +218,7 @@ public static class CSharpCodeGenerator
             names.SetDeclaredType(declared.AvroFullName, declared.Namespace, declared.Name);
         }
 
-        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: unionTypes));
+        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: memberTypes?.Unions, declaredCollections: memberTypes?.Collections));
     }
 
     // The members the generator adds to each kind of type besides the fields' properties: a type may not have one
@@ -629,6 +629,11 @@ public static class CSharpCodeGenerator
             w.Open($"namespace {ns}");
         }
 
+        foreach (var container in declared?.Containers ?? [])
+        {
+            w.Open(container);
+        }
+
         // A declared type keeps its own documentation and attributes: the generated part adds members only.
         if (declared is null)
         {
@@ -636,7 +641,7 @@ public static class CSharpCodeGenerator
             w.Line($"[global::System.CodeDom.Compiler.GeneratedCode({CSharpNames.Literal(Tool)}, {CSharpNames.Literal(version)})]");
         }
 
-        var name = names.SimpleName(schema);
+        var name = declared?.Containers is { Count: > 0 } ? names.SimpleName(schema).Split('.').Last() : names.SimpleName(schema);
         switch (schema)
         {
             case RecordSchema record:
@@ -648,6 +653,11 @@ public static class CSharpCodeGenerator
             case FixedSchema fixedSchema:
                 EmitFixed(w, fixedSchema, name, apache, types);
                 break;
+        }
+
+        for (var i = 0; i < (declared?.Containers?.Count ?? 0); i++)
+        {
+            w.Close();
         }
 
         if (ns is not null)

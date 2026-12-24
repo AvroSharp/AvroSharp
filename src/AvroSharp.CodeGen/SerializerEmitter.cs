@@ -68,7 +68,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         w.Line($"items{n}.Add({read});");
         w.Close();
         w.Close();
-        w.Line($"{target} = {types.FromList($"items{n}")};");
+        w.Line($"{target} = {types.FromList(array, $"items{n}")};");
         w.Close();
     }
 
@@ -265,7 +265,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         w.Open();
 
         // An array or another list is read through IReadOnlyList<T>, which has Count; only a List<T> has a span.
-        var asList = types.Collections == CodeGenCollectionType.List;
+        var asList = types.CollectionOf(array) == CodeGenCollectionType.List;
         w.Line(asList
             ? $"var items{n} = {NotNull(expression, field, notNull)};"
             : $"global::System.Collections.Generic.IReadOnlyList<{types.TypeOf(array.Items)}> items{n} = {NotNull(expression, field, notNull)};");
@@ -297,7 +297,8 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
 
     private void WriteMap(CodeWriter w, MapSchema map, string expression, string field, bool notNull)
     {
-        if (types.Serializer(map.Values) is { } codec)
+        // The helper takes a dictionary; one declared as an interface is written inline.
+        if (types.CollectionOf(map) == CodeGenCollectionType.List && types.Serializer(map.Values) is { } codec)
         {
             w.Line($"{Support}.WriteMap<{types.TypeOf(map.Values)}, {codec}>(ref writer, {expression}, {CSharpNames.Literal(field)}, depth + 1);");
             return;
@@ -435,16 +436,16 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
     private void ReadArray(CodeWriter w, ArraySchema array, string target, bool reuse)
     {
         // Only a List<T> is reused; arrays of another type are read into a new list, then converted.
-        var existing = reuse && types.Collections == CodeGenCollectionType.List ? target : "null";
+        var existing = reuse && types.CollectionOf(array) == CodeGenCollectionType.List ? target : "null";
         if (PrimitiveList(array.Items) is { } list)
         {
-            w.Line($"{target} = {types.FromList($"{Support}.Read{list}(ref reader, {existing})")};");
+            w.Line($"{target} = {types.FromList(array, $"{Support}.Read{list}(ref reader, {existing})")};");
             return;
         }
 
         if (types.Serializer(array.Items) is { } codec)
         {
-            w.Line($"{target} = {types.FromList($"{Support}.ReadList<{types.TypeOf(array.Items)}, {codec}>(ref reader, {existing}, {Int(TypeMapper.MinimumSize(array.Items))}, depth + 1)")};");
+            w.Line($"{target} = {types.FromList(array, $"{Support}.ReadList<{types.TypeOf(array.Items)}, {codec}>(ref reader, {existing}, {Int(TypeMapper.MinimumSize(array.Items))}, depth + 1)")};");
             return;
         }
 
@@ -463,7 +464,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         w.Line($"items{n}.Add(item{n});");
         w.Close();
         w.Close();
-        w.Line($"{target} = {types.FromList($"items{n}")};");
+        w.Line($"{target} = {types.FromList(array, $"items{n}")};");
         w.Close();
     }
 
@@ -473,7 +474,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
         var minimumEntrySize = (int)System.Math.Min(1L + TypeMapper.MinimumSize(map.Values), int.MaxValue);
         if (types.Serializer(map.Values) is { } codec)
         {
-            w.Line($"{target} = {Support}.ReadMap<{types.TypeOf(map.Values)}, {codec}>(ref reader, {(reuse ? target : "null")}, {Int(minimumEntrySize)}, depth + 1);");
+            w.Line($"{target} = {Support}.ReadMap<{types.TypeOf(map.Values)}, {codec}>(ref reader, {(reuse && types.CollectionOf(map) == CodeGenCollectionType.List ? target : "null")}, {Int(minimumEntrySize)}, depth + 1);");
             return;
         }
 

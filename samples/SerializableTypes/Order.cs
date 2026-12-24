@@ -29,10 +29,7 @@ internal sealed partial class Order
 
     public Status Status { get; set; }
 
-    // A settable List<T>: the generator reads into it. Collection interfaces and get-only collections come later (#31).
-#pragma warning disable CA1002, CA2227, MA0016
-    public List<OrderLine> Lines { get; set; } = [];
-#pragma warning restore CA1002, CA2227, MA0016
+    public IReadOnlyList<OrderLine> Lines { get; set; } = [];
 
     /// <summary>How the order was paid: a card or a voucher.</summary>
     [AvroUnion(typeof(Card), typeof(Voucher))]
@@ -46,12 +43,7 @@ internal sealed partial class Order
 }
 
 [AvroSerializable]
-internal sealed partial class OrderLine
-{
-    public string Sku { get; set; } = "";
-
-    public int Quantity { get; set; }
-}
+internal sealed partial record OrderLine(string Sku, int Quantity);
 
 [AvroSerializable]
 internal sealed partial class Card

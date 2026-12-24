@@ -195,6 +195,67 @@ public class SerializableTypeCreationTests
         await Assert.That(Run(code)).IsEqualTo("True,True");
     }
 
+    /// <summary>Arrays and read-only interfaces, in immutable and settable types, nested in each other, nullable, and resolved.</summary>
+    [Test]
+    public async Task ArraysAndReadOnlyInterfaces_AreCollections()
+    {
+        const string Code = Usings + """
+            public enum Color { Red, Green }
+            [AvroSerializable] public partial record Item(int N);
+            [AvroDerivedType(typeof(Dog))] public abstract class Animal { }
+            [AvroSerializable] public partial class Dog : Animal { public string Name { get; set; } = ""; }
+            [AvroSerializable] public partial record Bag(int[] Numbers, IReadOnlyList<Item> Items, IReadOnlyDictionary<string, Item> ByName, string?[] Names, Color[] Colors, byte[][] Blobs,
+                IReadOnlyList<long>? Maybe, long[][] Grid, IReadOnlyDictionary<string, IReadOnlyList<double>> Nested, Guid[] Keys, IReadOnlyList<Animal>? Pets, List<int[]> Rows);
+            [AvroSerializable] public partial class Plain { public double[] Values { get; set; } = []; public IReadOnlyDictionary<string, int> Counts { get; set; } = new Dictionary<string, int>(); public IReadOnlyList<string> Tags { get; set; } = []; }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var bag = new Bag([1, -2], new[] { new Item(3) }, new Dictionary<string, Item> { ["k"] = new(4) }, ["a", null], [Color.Green], [[1, 2], []], null, [[5], [6, 7]],
+                        new Dictionary<string, IReadOnlyList<double>> { ["d"] = new[] { 1.5 } }, [Guid.Empty], [new Dog { Name = "Rex" }], [[8, 9]]);
+                    var b = Bag.FromAvroBytes(bag.ToAvroBytes());
+                    var plain = new Plain { Values = [1, 2.5], Counts = new Dictionary<string, int> { ["x"] = 1 }, Tags = ["t"] };
+                    var data = new AvroSharp.IO.AvroReader(plain.ToAvroBytes());
+                    var again = new Plain { Tags = new[] { "old" } };
+                    again.ReadFrom(ref data);
+                    var older = AvroSchema.Parse(Plain.SchemaJson.Replace("double", "int"));
+                    var promoted = Plain.FromAvroBytes(new byte[] { 2, 6, 0, 0, 0 }, older);
+                    again.Put(0, new[] { 9.0 });
+                    return string.Join("|", string.Join(",", b.Numbers), b.Items[0].N, b.ByName["k"].N, b.Names[0] + (b.Names[1] is null), b.Colors[0], b.Blobs[0].Length + b.Blobs[1].Length,
+                        b.Maybe is null, b.Grid[1][1], b.Nested["d"][0].ToString(System.Globalization.CultureInfo.InvariantCulture), b.Keys.Length, ((Dog)b.Pets![0]).Name, b.Rows[0][1],
+                        again.Values[0], again.Counts["x"], again.Tags.Single(), promoted.Values[0]);
+                }
+            }
+            """;
+
+        await Assert.That(Run(Code)).IsEqualTo("1,-2|3|4|aTrue|Green|2|True|7|1.5|1|Rex|9|9|1|t|3");
+    }
+
+    [Test]
+    public async Task NestedTypes_Work_InEveryKindOfType()
+    {
+        const string Code = Usings + """
+            public static partial class Outer
+            {
+                [AvroSerializable] public partial record Order(Line[] Lines, State State) { public enum Color { Red } }
+                [AvroSerializable] public sealed partial class Line { public int N { get; set; } public @struct.Deep? Deep { get; set; } }
+                public enum State { New, Old }
+                public partial record struct @struct { internal partial interface I { [AvroSerializable] internal partial class InInterface { public int X { get; init; } } } [AvroSerializable] public partial class Deep { public string? Text { get; set; } } }
+            }
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var o = Outer.Order.FromAvroBytes(new Outer.Order([new() { N = 1, Deep = new() { Text = "deep" } }], Outer.State.Old).ToAvroBytes());
+                    var i = Outer.@struct.I.InInterface.FromAvroBytes(new Outer.@struct.I.InInterface { X = 5 }.ToAvroBytes());
+                    return $"{o.Lines[0].N},{o.Lines[0].Deep!.Text},{o.State},{i.X}|{((RecordSchema)Outer.Order.Schema).FullName}|{AvroTypes.TryGet(typeof(Outer.Line), out _)}";
+                }
+            }
+            """;
+
+        await Assert.That(Run(Code)).IsEqualTo("1,deep,Old,5|B.Order|True");
+    }
+
     [Test]
     [Arguments("[AvroSerializable] public partial class T(int a) { public int B { get; set; } }")]
     [Arguments("[AvroSerializable] public partial class T(int a) { public long A { get; } = a; }")]

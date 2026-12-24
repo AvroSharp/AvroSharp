@@ -92,7 +92,8 @@ internal sealed class SerializableTypeAnalyzer
     /// <summary>Analyzes <paramref name="type"/> and generates its serializers, or reports why it can't.</summary>
     public static SerializableTypeModel Analyze(INamedTypeSymbol type, Compilation compilation, LanguageVersion languageVersion, CancellationToken cancellationToken)
     {
-        var hintName = type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat).Replace('<', '_').Replace('>', '_') + ".Avro.g.cs";
+        // Not every character of a type's name may be in a hint name: generic brackets, or a keyword's '@'.
+        var hintName = type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat).Replace('<', '_').Replace('>', '_').Replace('@', '_') + ".Avro.g.cs";
         var diagnostics = new List<DiagnosticInfo>();
         var analyzer = new SerializableTypeAnalyzer(compilation, diagnostics, cancellationToken);
         var source = analyzer.Run(type, MajorVersion(languageVersion));
@@ -141,14 +142,16 @@ internal sealed class SerializableTypeAnalyzer
 
         var records = new Dictionary<string, RecordSchema>(StringComparer.Ordinal);
         Collect(schema, records);
-        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), r.Type.Name, r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened, Creation(r.Type), HasRequiredMembers(r.Type))).ToList();
+        var declared = _records.Select(r => new DeclaredRecord(records[r.FullName], Namespace(r.Type), QualifiedName(r.Type), r.Type.IsRecord, r.Paths, r.Type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared), r.Flattened, Creation(r.Type), HasRequiredMembers(r.Type), Containers(r.Type))).ToList();
         var unionTypes = new Dictionary<UnionSchema, string>(new ReferenceComparer<UnionSchema>());
+        var collections = new Dictionary<AvroSchema, CodeGenCollectionType>(new ReferenceComparer<AvroSchema>());
+        var memberTypes = new DeclaredMemberTypes(unionTypes, collections);
         for (var i = 0; i < declared.Count; i++)
         {
             for (var j = 0; j < _records[i].Members.Count; j++)
             {
                 var member = _records[i].Members[j];
-                MapUnionTypes(MemberType(member), declared[i].Schema.Fields[j].Schema, Attribute(member, UnionAttribute) is not null, unionTypes);
+                MapMemberTypes(MemberType(member), declared[i].Schema.Fields[j].Schema, Attribute(member, UnionAttribute) is not null, unionTypes, collections);
             }
         }
 
@@ -161,14 +164,14 @@ internal sealed class SerializableTypeAnalyzer
             Converters = _converters.Count == 0 ? null : [.. _converters.Values],
         };
 
-        if (!CheckMemberTypes(declared, options, unionTypes))
+        if (!CheckMemberTypes(declared, options, memberTypes))
         {
             return null;
         }
 
         try
         {
-            return CSharpCodeGenerator.GenerateDeclared([declared[0]], declared, _enums, options, unionTypes)[0].Text;
+            return CSharpCodeGenerator.GenerateDeclared([declared[0]], declared, _enums, options, memberTypes)[0].Text;
         }
         catch (Exception ex) when (ex is AvroException or ArgumentException or InvalidOperationException)
         {
@@ -179,7 +182,7 @@ internal sealed class SerializableTypeAnalyzer
 
     // A member must be of the type its field is read as. The mapping is built to agree, so a mismatch is a type this
     // version can't map (TimeSpan on .NET 8, or a logical type on a raw number).
-    private bool CheckMemberTypes(List<DeclaredRecord> declared, CodeGenOptions options, Dictionary<UnionSchema, string> unionTypes)
+    private bool CheckMemberTypes(List<DeclaredRecord> declared, CodeGenOptions options, DeclaredMemberTypes memberTypes)
     {
         var plain = new CodeGenOptions
         {
@@ -193,7 +196,7 @@ internal sealed class SerializableTypeAnalyzer
         var ok = true;
         for (var i = 0; i < declared.Count; i++)
         {
-            var expected = CSharpCodeGenerator.DeclaredFieldTypes(declared[i], declared, _enums, plain, unionTypes);
+            var expected = CSharpCodeGenerator.DeclaredFieldTypes(declared[i], declared, _enums, plain, memberTypes);
             var members = _records[i].Members;
             for (var j = 0; j < members.Count; j++)
             {
@@ -213,8 +216,9 @@ internal sealed class SerializableTypeAnalyzer
     }
 
     // The unions whose member type is a base class of the branches ([AvroDerivedType], or [AvroUnion] on a member that
-    // is not an object), with that type: the member itself, nullable, or a list's or dictionary's values (#270).
-    private static void MapUnionTypes(ITypeSymbol type, AvroSchema schema, bool unionAttribute, Dictionary<UnionSchema, string> unionTypes)
+    // is not an object), with that type: the member itself, nullable, or a list's or dictionary's values (#270). And the
+    // collections that are not a List<T> or a Dictionary<string, T> (#305).
+    private static void MapMemberTypes(ITypeSymbol type, AvroSchema schema, bool unionAttribute, Dictionary<UnionSchema, string> unionTypes, Dictionary<AvroSchema, CodeGenCollectionType> collections)
     {
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
         {
@@ -227,28 +231,50 @@ internal sealed class SerializableTypeAnalyzer
             if ((unionAttribute && type.SpecialType != SpecialType.System_Object) || (!unionAttribute && DerivedTypes(type) is not null))
             {
                 unionTypes[union] = type.ToDisplayString(s_typeFormat);
+                return;
             }
 
+            // A nullable collection: null and the collection.
+            if (union.Branches.FirstOrDefault(b => b is ArraySchema or MapSchema) is not { } branch || union.Branches.Count != 2)
+            {
+                return;
+            }
+
+            schema = branch;
+        }
+
+        if (Collection(type) is not { } collection || collection.IsMap != schema is MapSchema || schema is not (ArraySchema or MapSchema))
+        {
             return;
         }
 
-        if (type is not INamedTypeSymbol { IsGenericType: true } named)
+        if (collection.Kind != CodeGenCollectionType.List)
         {
-            return;
+            collections[schema] = collection.Kind;
         }
 
-        var definition = named.OriginalDefinition.ToDisplayString();
-        if (schema is ArraySchema array && string.Equals(definition, "System.Collections.Generic.List<T>", StringComparison.Ordinal))
-        {
-            MapElementUnionTypes(named.TypeArguments[0], array.Items, unionTypes);
-        }
-        else if (schema is MapSchema map && string.Equals(definition, "System.Collections.Generic.Dictionary<TKey, TValue>", StringComparison.Ordinal))
-        {
-            MapElementUnionTypes(named.TypeArguments[1], map.Values, unionTypes);
-        }
+        MapElementTypes(collection.Element, schema is ArraySchema array ? array.Items : ((MapSchema)schema).Values, unionTypes, collections);
     }
 
-    private static void MapElementUnionTypes(ITypeSymbol type, AvroSchema schema, Dictionary<UnionSchema, string> unionTypes)
+    /// <summary>A member's collection type: its values' type, and whether it is a map; <see langword="null"/> for another type.</summary>
+    private static (ITypeSymbol Element, bool IsMap, CodeGenCollectionType Kind)? Collection(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: not SpecialType.System_Byte } array)
+        {
+            return (array.ElementType, false, CodeGenCollectionType.Array);
+        }
+
+        return type is not INamedTypeSymbol { IsGenericType: true } named ? null : named.OriginalDefinition.ToDisplayString() switch
+        {
+            "System.Collections.Generic.List<T>" => (named.TypeArguments[0], false, CodeGenCollectionType.List),
+            "System.Collections.Generic.IReadOnlyList<T>" => (named.TypeArguments[0], false, CodeGenCollectionType.ReadOnlyList),
+            "System.Collections.Generic.Dictionary<TKey, TValue>" => (named.TypeArguments[1], true, CodeGenCollectionType.List),
+            "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>" => (named.TypeArguments[1], true, CodeGenCollectionType.ReadOnlyList),
+            _ => null,
+        };
+    }
+
+    private static void MapElementTypes(ITypeSymbol type, AvroSchema schema, Dictionary<UnionSchema, string> unionTypes, Dictionary<AvroSchema, CodeGenCollectionType> collections)
     {
         if (schema is UnionSchema union && DerivedTypes(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)) is not null)
         {
@@ -256,7 +282,7 @@ internal sealed class SerializableTypeAnalyzer
             return;
         }
 
-        MapUnionTypes(type, schema, unionAttribute: false, unionTypes);
+        MapMemberTypes(type, schema, unionAttribute: false, unionTypes, collections);
     }
 
     private static void Collect(AvroSchema schema, Dictionary<string, RecordSchema> records)
@@ -289,7 +315,7 @@ internal sealed class SerializableTypeAnalyzer
 
     // --- Declared types ---
 
-    /// <summary>Checks that a type can have generated serializers: a top-level, non-generic, partial class or record class.</summary>
+    /// <summary>Checks that a type can have generated serializers: a partial class or record class, not generic, that the assembly can see.</summary>
     private bool CheckDeclaredType(INamedTypeSymbol type, List<DiagnosticInfo> sink)
     {
         var errors = sink.Count;
@@ -299,9 +325,17 @@ internal sealed class SerializableTypeAnalyzer
             sink.Add(At(SerializableTypeDiagnostics.NotPartial, $"{type.Name} must be a partial class or record class, not abstract or static, for [AvroSerializable] to add its serializers.", type));
         }
 
-        if (type.ContainingType is not null || type.IsGenericType)
+        for (var current = type; current is not null; current = current.ContainingType)
         {
-            sink.Add(At(SerializableTypeDiagnostics.GenericOrNested, $"{type.Name} is {(type.IsGenericType ? "generic" : "nested in another type")}; [AvroSerializable] supports top-level, non-generic types.", type));
+            var problem = current.IsGenericType ? "is generic"
+                : current.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal ? "is not visible in the whole assembly, which registers its types when it loads: make it internal or public"
+                : !SymbolEqualityComparer.Default.Equals(current, type) && current.DeclaringSyntaxReferences.Any(r => r.GetSyntax(_cancellationToken) is not TypeDeclarationSyntax declaration || !declaration.Modifiers.Any(SyntaxKind.PartialKeyword)) ? "is not partial, which the types around an [AvroSerializable] type must be"
+                : null;
+            if (problem is not null)
+            {
+                sink.Add(At(SerializableTypeDiagnostics.GenericOrNested, $"{type.Name} can't be [AvroSerializable]: {current.Name} {problem}.", type));
+                break;
+            }
         }
 
         CheckConstructor(type, sink);
@@ -806,6 +840,11 @@ internal sealed class SerializableTypeAnalyzer
             return;
         }
 
+        if (WriteCollection(type, member))
+        {
+            return;
+        }
+
         if (type is INamedTypeSymbol named && WriteNamed(named, member, attributes))
         {
             return;
@@ -813,7 +852,7 @@ internal sealed class SerializableTypeAnalyzer
 
         Report(
             SerializableTypeDiagnostics.UnsupportedType,
-            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, int, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, Dictionary<string, T>, their nullable forms, and object with [AvroUnion].",
+            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, int, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, their nullable forms, and object with [AvroUnion].",
             member);
         Json.WriteStringValue("null");
     }
@@ -995,11 +1034,6 @@ internal sealed class SerializableTypeAnalyzer
             return true;
         }
 
-        if (WriteCollection(type, member))
-        {
-            return true;
-        }
-
         if (type.TypeKind == TypeKind.Class && type.SpecialType == SpecialType.None)
         {
             WriteRecordReference(type, member);
@@ -1009,35 +1043,24 @@ internal sealed class SerializableTypeAnalyzer
         return false;
     }
 
-    private bool WriteCollection(INamedTypeSymbol type, ISymbol member)
+    private bool WriteCollection(ITypeSymbol type, ISymbol member)
     {
-        var definition = type.OriginalDefinition.ToDisplayString();
-        if (string.Equals(definition, "System.Collections.Generic.List<T>", StringComparison.Ordinal))
+        if (Collection(type) is not { } collection)
         {
-            Json.WriteStartObject();
-            Json.WriteString("type", "array");
-            Json.WritePropertyName("items");
-            WriteElement(type.TypeArguments[0], member);
-            Json.WriteEndObject();
-            return true;
+            return false;
         }
 
-        if (string.Equals(definition, "System.Collections.Generic.Dictionary<TKey, TValue>", StringComparison.Ordinal))
+        if (collection.IsMap && type is INamedTypeSymbol { TypeArguments: [{ SpecialType: not SpecialType.System_String } key, _] })
         {
-            if (type.TypeArguments[0].SpecialType != SpecialType.System_String)
-            {
-                Report(SerializableTypeDiagnostics.UnsupportedType, $"{member.Name} is a dictionary with {type.TypeArguments[0].ToDisplayString()} keys; Avro maps have string keys.", member);
-            }
-
-            Json.WriteStartObject();
-            Json.WriteString("type", "map");
-            Json.WritePropertyName("values");
-            WriteElement(type.TypeArguments[1], member);
-            Json.WriteEndObject();
-            return true;
+            Report(SerializableTypeDiagnostics.UnsupportedType, $"{member.Name} is a dictionary with {key.ToDisplayString()} keys; Avro maps have string keys.", member);
         }
 
-        return false;
+        Json.WriteStartObject();
+        Json.WriteString("type", collection.IsMap ? "map" : "array");
+        Json.WritePropertyName(collection.IsMap ? "values" : "items");
+        WriteElement(collection.Element, member);
+        Json.WriteEndObject();
+        return true;
     }
 
     /// <summary>An array's items or a map's values: nullable forms, but no member attributes.</summary>
@@ -1429,6 +1452,31 @@ internal sealed class SerializableTypeAnalyzer
         }
 
         return names.Count == 0 ? string.Empty : string.Join(".", names) + ".";
+    }
+
+    // The type's name for generated code, within the types around it.
+    private static string QualifiedName(INamedTypeSymbol type) =>
+        type.ContainingType is null ? type.Name : QualifiedIdentifier(type.ContainingType) + "." + Identifier(type.Name);
+
+    private static string QualifiedIdentifier(INamedTypeSymbol type) =>
+        (type.ContainingType is null ? string.Empty : QualifiedIdentifier(type.ContainingType) + ".") + Identifier(type.Name);
+
+    // The types around a nested type, outer ones first, as the declarations that the generated part goes in.
+    private static List<string> Containers(INamedTypeSymbol type)
+    {
+        var containers = new List<string>();
+        for (var current = type.ContainingType; current is not null; current = current.ContainingType)
+        {
+            var kind = current.TypeKind switch
+            {
+                TypeKind.Struct => current.IsRecord ? "record struct" : "struct",
+                TypeKind.Interface => "interface",
+                _ => current.IsRecord ? "record" : "class",
+            };
+            containers.Insert(0, $"partial {kind} {Identifier(current.Name)}");
+        }
+
+        return containers;
     }
 
     private static string Identifier(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;

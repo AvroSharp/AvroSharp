@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **AvroSharp.Generators:** more C# types for `[AvroSerializable]` (#305). Existing types generate the same code. See [docs/code-generation.md](docs/code-generation.md#from-c-types-avroserializable).
+  - Immutable types: positional records, primary constructors and `init`-only members, also with schema resolution, container files and JSON. AVROGEN115 is gone, and AVROGEN108 now reports only a constructor parameter that has no field. These types have no `ReadFrom` (`IAvroReadable`).
+  - `T[]`, `IReadOnlyList<T>` and `IReadOnlyDictionary<string, T>` members.
+  - Types nested in other `partial` types.
+
+### Fixed
+- **AvroSharp.Generators:** an `[AvroSerializable]` type with `required` members generated code that didn't compile (CS9035), and one whose name is a C# keyword (`@event`) made the generator fail. So did a nullable list of an `[AvroDerivedType]` base class, with AVROGEN102.
+
 ## [1.3.0] - 2026-12-12
 
 Features from a review against Apache Avro and avro-rs: type overrides, converters for logical types, union structs, class hierarchies, Avro protocols and IDL (the new AvroSharp.Idl package), sized array and map blocks, and the migration from Apache.Avro (the new AvroSharp.Migration package and `avrosharp migrate`). Also a System.Text.Json security update on .NET Standard.
