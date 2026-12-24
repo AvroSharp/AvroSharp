@@ -98,6 +98,19 @@ await using (var reader = await AvroFileReader.OpenGenericAsync(new MemoryStream
 
 Console.WriteLine($"Total time on page: {TimeSpan.FromMilliseconds(totalDuration).TotalHours:F1} hours");
 
+// Compress, decompress and decode four blocks at the same time; the records stay in file order.
+var parallelOptions = new AvroFileWriterOptions { Codec = ZstandardCodec.Default, MaxDegreeOfParallelism = 4 };
+byte[] writtenInParallel = WriteFile(schema, pageViews, parallelOptions);
+
+var readInParallel = new List<GenericRecord>();
+await using (var reader = await AvroFileReader.OpenGenericAsync(new MemoryStream(writtenInParallel), options: readerOptions))
+{
+    await foreach (var value in reader.ReadAllParallelAsync(maxDegreeOfParallelism: 4))
+    {
+        readInParallel.Add(value.AsRecord());
+    }
+}
+
 // Append to the file, then concatenate it with the deflate file, without decoding either.
 var log = new MemoryStream();
 log.Write(uncompressed);
@@ -139,6 +152,7 @@ var ok = read.SequenceEqual(pageViews)
     && totalDuration == pageViews.Sum(pageView => (long)pageView["duration_ms"].AsInt32())
     && string.Equals(first["device"].AsString(), "unknown", StringComparison.Ordinal)
     && !first.TryGetValue("referrer", out _)
+    && readInParallel.SequenceEqual(pageViews)
     && combinedCount == (2 * pageViews.Count) + 1;
 Console.WriteLine(ok ? "OK" : "FAILED");
 return ok ? 0 : 1;

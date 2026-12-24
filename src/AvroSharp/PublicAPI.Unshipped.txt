@@ -1,1 +1,4 @@
 #nullable enable
+AvroSharp.Containers.AvroFileReader<T>.ReadAllParallelAsync(int maxDegreeOfParallelism, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T>!
+AvroSharp.Containers.AvroFileWriterOptions.MaxDegreeOfParallelism.get -> int
+AvroSharp.Containers.AvroFileWriterOptions.MaxDegreeOfParallelism.init -> void
