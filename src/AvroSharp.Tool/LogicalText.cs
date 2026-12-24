@@ -8,9 +8,15 @@ using AvroSharp.Serialization;
 namespace AvroSharp.Tool;
 
 /// <summary>Logical values as text a person reads: ISO 8601 dates and times, decimals and UUIDs, for CSV and filters.</summary>
-internal static partial class LogicalText
+internal static class LogicalText
 {
     private const long SecondsPerDay = 86_400;
+
+    // Not a [GeneratedRegex]: code scanning analyzes the generated matcher as the tool's own code and flags its patterns.
+    private static readonly Regex s_iso = new(
+        @"\A(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})?(?:(?:(?<=[0-9])[T ]|\A)(?<time>(?<hour>[0-9]{2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:\.(?<fraction>[0-9]{1,9}))?)?)(?<offset>Z|[+-][0-9]{2}:[0-9]{2})?)?\z",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
+        TimeSpan.FromSeconds(1));
 
     /// <summary>Whether values of the schema are dates, times or timestamps: numbers whose text is ISO 8601.</summary>
     public static bool IsTemporal(AvroSchema schema) => schema.LogicalType?.Kind is >= AvroLogicalTypeKind.Date and <= AvroLogicalTypeKind.LocalTimestampNanos;
@@ -55,12 +61,18 @@ internal static partial class LogicalText
         }
 
         var kind = schema.LogicalType!.Kind;
-        var match = IsoPattern().Match(text);
+        var match = s_iso.Match(text);
         var hasDate = match.Groups["date"].Success;
         var hasTime = match.Groups["time"].Success;
         var hasOffset = match.Groups["offset"].Success;
-        if (!match.Success || hasDate == IsTime(kind) || (IsTime(kind) && !hasTime)
-            || (kind == AvroLogicalTypeKind.Date && hasTime) || (hasOffset && (!hasTime || IsTime(kind) || IsLocal(kind))))
+        var fitsType = kind switch
+        {
+            AvroLogicalTypeKind.Date => hasDate && !hasTime,
+            _ when IsTime(kind) => hasTime && !hasDate,
+            _ => hasDate,
+        };
+        var offsetAllowed = hasTime && !IsTime(kind) && !IsLocal(kind);
+        if (!match.Success || !fitsType || (hasOffset && !offsetAllowed))
         {
             return false;
         }
@@ -165,7 +177,4 @@ internal static partial class LogicalText
     };
 
     private static long Unit(int digits) => digits switch { 3 => 1_000, 6 => 1_000_000, _ => 1_000_000_000 };
-
-    [GeneratedRegex(@"\A(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})?(?:(?:(?<=[0-9])[T ]|\A)(?<time>(?<hour>[0-9]{2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:\.(?<fraction>[0-9]{1,9}))?)?)(?<offset>Z|[+-][0-9]{2}:[0-9]{2})?)?\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex IsoPattern();
 }
