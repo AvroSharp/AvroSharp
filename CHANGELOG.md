@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- **AvroSharp.Codecs:** newer versions of the compression libraries: Lzma.Net 5.8.5.4 (was 5.8.4.3), ZstdSharp.Port 0.9.1 (was 0.8.8) and, on .NET Standard, Snappier 1.3.3 (was 1.3.1). `xz` blocks over 64 KiB may compress to slightly different, usually smaller, bytes; every xz decoder reads them.
+
 ## [1.3.0] - 2026-12-12
 
 Features from a review against Apache Avro and avro-rs: type overrides, converters for logical types, union structs, class hierarchies, Avro protocols and IDL (the new AvroSharp.Idl package), sized array and map blocks, and the migration from Apache.Avro (the new AvroSharp.Migration package and `avrosharp migrate`). Also a System.Text.Json security update on .NET Standard.
