@@ -160,13 +160,13 @@ public class RandomSchemaCodeGenTests
         var apache = schemas.Where(s => Generates(s.Schema, apacheCompatible: true)).ToList();
 
         // One compilation per setting, with the source generator itself, as a project uses it. Unions are generated as
-        // object and as structs (#14).
+        // object, as structs (#14) and as those structs made C# 15 unions (#304), which have all the structs' members.
         CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.CSharp7_3, symbols: [], apacheCompatible: false);
         CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.CSharp7_3, symbols: [], apacheCompatible: false, unionTypes: "struct");
         CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.CSharp12, s_net10Symbols, apacheCompatible: false);
         CompileWithoutWarnings(apache.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: true);
         RoundTrip(native, CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: false));
-        RoundTrip(native, CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: false, unionTypes: "struct"));
+        RoundTrip(native, CompileWithoutWarnings(native.Select(s => s.Json), LanguageVersion.Latest, s_net10Symbols, apacheCompatible: false, unionTypes: "union"));
         return native.Count;
     }
 
@@ -218,7 +218,7 @@ public class RandomSchemaCodeGenTests
     private static CSharpCompilation CompileWithoutWarnings(IEnumerable<string> schemas, LanguageVersion version, string[] symbols, bool apacheCompatible, string? unionTypes = null)
     {
         var files = schemas.Select((json, i) => ($"schema{i}.avsc", json)).ToList();
-        var compilation = GeneratorHarness.CreateCompilation(true, apacheCompatible, version, symbols, "internal static class Placeholder { }");
+        var compilation = GeneratorHarness.CreateCompilation(true, apacheCompatible, version, symbols, "internal static class Placeholder { }" + (string.Equals(unionTypes, "union", StringComparison.Ordinal) ? GeneratorHarness.UnionAttribute : string.Empty));
         GeneratorHarness.CreateDriver(files, apacheCompatible: apacheCompatible, languageVersion: version, preprocessorSymbols: symbols, unionTypes: unionTypes)
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
 

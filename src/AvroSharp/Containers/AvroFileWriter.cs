@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
@@ -77,7 +78,7 @@ public static partial class AvroFileWriter
 /// <seealso cref="AvroFileWriter"/>
 /// <seealso cref="AvroFileWriterOptions"/>
 /// <seealso cref="AvroFileReader{T}"/>
-public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
+public sealed partial class AvroFileWriter<T> : IDisposable, IAsyncDisposable
 {
     private readonly Stream _stream;
     private readonly AvroWriteAction<T> _write;
@@ -92,7 +93,7 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
     private const int MaxObjectsPerBlock = 1 << 16;
 
     private readonly byte[] _sync = new byte[AvroContainerFormat.SyncSize];
-    private readonly PooledBufferWriter _block;
+    private PooledBufferWriter _block;
     private PooledBufferWriter? _compressed;
     private byte[]? _pendingHeader;
     private long _blockCount;
@@ -114,6 +115,13 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
         _codec = codec ?? options.Codec ?? AvroCodec.Null;
         _syncInterval = options.SyncInterval;
         _leaveOpen = options.LeaveOpen;
+        if (options.MaxDegreeOfParallelism > 1 && !ReferenceEquals(_codec, AvroCodec.Null))
+        {
+            _maxPending = options.MaxDegreeOfParallelism;
+            _pending = new Queue<PendingBlock>(_maxPending);
+            _spare = new Stack<PooledBufferWriter>();
+        }
+
         _origin = stream.CanSeek ? stream.Position : 0;
         if (appendSync is null)
         {
@@ -218,7 +226,7 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
     {
         if (Append(value))
         {
-            FlushBlock();
+            EndBlock();
         }
     }
 
@@ -230,7 +238,7 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
     /// <param name="cancellationToken">Cancels writing a block.</param>
     /// <remarks>If encoding the object throws, nothing of it is kept and the writer stays usable.</remarks>
     public ValueTask WriteAsync(T value, CancellationToken cancellationToken = default) =>
-        Append(value) ? FlushBlockAsync(cancellationToken) : default;
+        Append(value) ? EndBlockAsync(cancellationToken) : default;
 
     /// <summary>Writes the buffered objects as a block, if there are any, and flushes the stream.</summary>
     public void Flush()
@@ -380,6 +388,7 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
     private void ReleaseBuffers()
     {
         _disposed = true;
+        ReleasePending();
         _block.Dispose();
         _compressed?.Dispose();
     }
@@ -423,12 +432,58 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
         return header.ToArray();
     }
 
-    private void FlushBlock()
+    // Ends a full block: writes it, or hands it over to be compressed in parallel.
+    private void EndBlock()
+    {
+        if (_pending is null)
+        {
+            FlushBlock();
+            return;
+        }
+
+        WriteHeader();
+        WritePending(_pending, _maxPending - 1);
+        StartBlock(_pending);
+    }
+
+    private async ValueTask EndBlockAsync(CancellationToken cancellationToken)
+    {
+        if (_pending is null)
+        {
+            await FlushBlockAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await WriteHeaderAsync(cancellationToken).ConfigureAwait(false);
+        await WritePendingAsync(_pending, _maxPending - 1, cancellationToken).ConfigureAwait(false);
+        StartBlock(_pending);
+    }
+
+    private void WriteHeader()
     {
         if (_pendingHeader is { } header)
         {
             WriteToStream(new ArraySegment<byte>(header));
             _pendingHeader = null;
+        }
+    }
+
+    private async ValueTask WriteHeaderAsync(CancellationToken cancellationToken)
+    {
+        if (_pendingHeader is { } header)
+        {
+            await WriteToStreamAsync(new ArraySegment<byte>(header), cancellationToken).ConfigureAwait(false);
+            _pendingHeader = null;
+        }
+    }
+
+    // Writes everything so far: the blocks still being compressed, and then the buffered objects.
+    private void FlushBlock()
+    {
+        WriteHeader();
+        if (_pending is not null)
+        {
+            WritePending(_pending, 0);
         }
 
         if (_blockCount == 0)
@@ -451,10 +506,10 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
 
     private async ValueTask FlushBlockAsync(CancellationToken cancellationToken)
     {
-        if (_pendingHeader is { } header)
+        await WriteHeaderAsync(cancellationToken).ConfigureAwait(false);
+        if (_pending is not null)
         {
-            await WriteToStreamAsync(new ArraySegment<byte>(header), cancellationToken).ConfigureAwait(false);
-            _pendingHeader = null;
+            await WritePendingAsync(_pending, 0, cancellationToken).ConfigureAwait(false);
         }
 
         if (_blockCount == 0)
@@ -492,28 +547,38 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
         _written += data.Count;
     }
 
-    // Compresses the buffered objects when the codec is not null, then frames them in place: the count and size
-    // right-aligned into the room before the data, and the sync marker after it. Returns the buffer that holds the
-    // frame; `block` is the whole block as written to the stream.
+    // Compresses the buffered objects when the codec is not null, then frames them in place. Returns the buffer that
+    // holds the frame; `block` is the whole block as written to the stream.
     private PooledBufferWriter FrameBlock(out ArraySegment<byte> block)
     {
-        PooledBufferWriter output;
         if (ReferenceEquals(_codec, AvroCodec.Null))
         {
-            output = _block;
-        }
-        else
-        {
-            output = _compressed ??= new PooledBufferWriter(_block.WrittenCount + AvroContainerFormat.SyncSize);
-            output.Clear();
-            output.Reserve(PrefixRoom);
-            _codec.Compress(_block.WrittenMemory[PrefixRoom..], output);
+            block = Frame(_block, _blockCount);
+            return _block;
         }
 
+        _compressed ??= new PooledBufferWriter(_block.WrittenCount + AvroContainerFormat.SyncSize);
+        block = CompressBlock(_block, _blockCount, _compressed);
+        return _compressed;
+    }
+
+    // Compresses a block's objects into `output` and frames them there. It changes nothing in the writer, so blocks can
+    // be compressed in parallel.
+    private ArraySegment<byte> CompressBlock(PooledBufferWriter objects, long count, PooledBufferWriter output)
+    {
+        output.Clear();
+        output.Reserve(PrefixRoom);
+        _codec.Compress(objects.WrittenMemory[PrefixRoom..], output);
+        return Frame(output, count);
+    }
+
+    // Completes a block in place: the count and size right-aligned into the room before the data, and the sync marker after it.
+    private ArraySegment<byte> Frame(PooledBufferWriter output, long count)
+    {
         var size = output.WrittenCount - PrefixRoom;
         Span<byte> prefix = stackalloc byte[PrefixRoom];
         var writer = new AvroWriter(prefix);
-        writer.WriteLong(_blockCount);
+        writer.WriteLong(count);
         writer.WriteLong(size);
         var prefixLength = (int)writer.BytesWritten;
 
@@ -521,8 +586,7 @@ public sealed class AvroFileWriter<T> : IDisposable, IAsyncDisposable
         var frame = output.WrittenSegment;
         var start = PrefixRoom - prefixLength;
         prefix[..prefixLength].CopyTo(frame.AsSpan(start));
-        block = new ArraySegment<byte>(frame.Array!, start, frame.Count - start);
-        return output;
+        return new ArraySegment<byte>(frame.Array!, start, frame.Count - start);
     }
 
     // Removes the sync marker that FrameBlock appended, so a block whose write failed is not framed twice.

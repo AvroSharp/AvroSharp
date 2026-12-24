@@ -12,7 +12,7 @@ namespace AvroSharp.CodeGen;
 /// <c>object?</c>, or to a struct generated in its record (<see cref="CodeGenUnionType.Struct"/>), which
 /// <see cref="RegisterUnions"/> names before the record's code is generated.
 /// </remarks>
-internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null)
+internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool declaredTypes = false, UnionRegistry? unions = null, IReadOnlyDictionary<UnionSchema, string>? declaredUnions = null, IReadOnlyDictionary<AvroSchema, CodeGenCollectionType>? declaredCollections = null)
 {
     private readonly UnionRegistry _registry = unions ?? new UnionRegistry();
     private Dictionary<UnionSchema, UnionStruct> Structs => _registry.Structs;
@@ -22,7 +22,10 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <see cref="CodeGenUnionType.Struct"/>, outside the Apache.Avro compatibility mode and the types of
     /// <c>[AvroSerializable]</c>, whose members have the types the user declared.
     /// </summary>
-    public bool StructUnions => !declaredTypes && options.UnionTypes == CodeGenUnionType.Struct && !options.ApacheCompatible;
+    public bool StructUnions => !declaredTypes && options.UnionTypes is CodeGenUnionType.Struct or CodeGenUnionType.Union && !options.ApacheCompatible;
+
+    /// <summary>Gets whether those structs are C# 15 union types (<see cref="CodeGenUnionType.Union"/>).</summary>
+    public bool LanguageUnions => StructUnions && options.UnionTypes == CodeGenUnionType.Union;
 
     /// <summary>
     /// Gets the C# type a declared type gives a union of records (a base class of its branches, #270), or
@@ -209,11 +212,16 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     /// <summary>Gets whether a field is a <c>required</c> member (<see cref="CodeGenOptions.RequiredMembers"/>): it has no schema default.</summary>
     public bool IsRequired(RecordField field) => options.RequiredMembers && options.LanguageVersion >= 11 && !field.HasDefaultValue;
 
-    /// <summary>Gets the C# type of Avro arrays (<see cref="CodeGenOptions.CollectionType"/>).</summary>
-    public CodeGenCollectionType Collections => options.CollectionType;
+    /// <summary>
+    /// Gets the C# type of an array or a map: what the declared member has (#305), or
+    /// <see cref="CodeGenOptions.CollectionType"/> for arrays and a dictionary for maps.
+    /// </summary>
+    public CodeGenCollectionType CollectionOf(AvroSchema schema) =>
+        declaredCollections is not null && declaredCollections.TryGetValue(schema, out var declared) ? declared
+        : schema is ArraySchema ? options.CollectionType : CodeGenCollectionType.List;
 
     /// <summary>The array a reader built, as the property's type: a <c>T[]</c> copies it.</summary>
-    public string FromList(string list) => options.CollectionType == CodeGenCollectionType.Array ? list + ".ToArray()" : list;
+    public string FromList(ArraySchema array, string list) => CollectionOf(array) == CodeGenCollectionType.Array ? list + ".ToArray()" : list;
 
     /// <summary>Gets the accessibility keyword of generated types (<see cref="CodeGenOptions.Accessibility"/>).</summary>
     public string Accessibility => options.Accessibility == CodeGenAccessibility.Internal ? "internal" : "public";
@@ -568,13 +576,13 @@ internal sealed class TypeMapper(CSharpNames names, CodeGenOptions options, bool
     private string UnderlyingType(AvroSchema schema) => schema switch
     {
         NamedSchema named => names.TypeName(named),
-        ArraySchema array => options.CollectionType switch
+        ArraySchema array => CollectionOf(array) switch
         {
             CodeGenCollectionType.Array => TypeOf(array.Items) + "[]",
             CodeGenCollectionType.ReadOnlyList => $"global::System.Collections.Generic.IReadOnlyList<{TypeOf(array.Items)}>",
             _ => $"{ListType}<{TypeOf(array.Items)}>",
         },
-        MapSchema map => $"{DictionaryType}<string, {TypeOf(map.Values)}>",
+        MapSchema map => $"{(CollectionOf(map) == CodeGenCollectionType.ReadOnlyList ? "global::System.Collections.Generic.IReadOnlyDictionary" : DictionaryType)}<string, {TypeOf(map.Values)}>",
         UnionSchema union => UnionType(union),
         _ => schema.Type switch
         {

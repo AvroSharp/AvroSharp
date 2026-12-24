@@ -105,7 +105,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
         var internalTypes = string.Equals(Choice(options, "AvroSharpAccessibility", ["public", "internal"], "public", warnings), "internal", StringComparison.Ordinal);
         var sealedTypes = string.Equals(Choice(options, "AvroSharpSealedTypes", ["true", "false"], "true", warnings), "true", StringComparison.Ordinal);
         var collections = CollectionTypeOf(Choice(options, "AvroSharpCollectionType", ["list", "array", "readonlylist"], "list", warnings)) ?? CodeGenCollectionType.List;
-        var unions = UnionTypeOf(Choice(options, "AvroSharpUnionTypes", ["object", "struct"], "object", warnings)) ?? CodeGenUnionType.Object;
+        var unions = UnionTypeOf(Choice(options, "AvroSharpUnionTypes", ["object", "struct", "union"], "object", warnings)) ?? CodeGenUnionType.Object;
         var overrides = Get(options, "_AvroSharpTypeOverrides") ?? Get(options, "AvroSharpTypeOverrides");
         var converters = Get(options, "_AvroSharpLogicalTypeConverters") ?? Get(options, "AvroSharpLogicalTypeConverters");
         var blockSizes = string.Equals(Choice(options, "AvroSharpWriteBlockSizes", ["true", "false"], "false", warnings), "true", StringComparison.Ordinal);
@@ -116,6 +116,7 @@ internal sealed class ProjectSettings : IEquatable<ProjectSettings>
     {
         "object" => CodeGenUnionType.Object,
         "struct" => CodeGenUnionType.Struct,
+        "union" => CodeGenUnionType.Union,
         _ => null,
     };
 

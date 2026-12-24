@@ -106,7 +106,7 @@ The limits are options ([`GenericDatumReaderOptions`](https://avrosharp.github.i
 
 ## When Apache.Avro is the better fit
 
-- **You serialize classes you can't change.** Apache.Avro's reflect API works with any class, at run time. AvroSharp's `[AvroSerializable]` needs a `partial` class it can add to, and doesn't support `init`-only members or primary constructors yet.
+- **You serialize classes you can't change.** Apache.Avro's reflect API works with any class, at run time. AvroSharp's `[AvroSerializable]` needs a `partial` class it can add to.
 - **You want the Apache Software Foundation's implementation**, maintained alongside the other Avro languages.
 
 ## Moving from Apache.Avro

@@ -25,8 +25,10 @@ public enum AvroNaming
 /// <c>IAvroSerializable&lt;T&gt;</c>. The <c>AvroSharp.Generators</c> package provides the generator.
 /// </summary>
 /// <remarks>
-/// The fields are the public instance properties with a getter and a setter, and the public instance fields, in
-/// declaration order (inherited ones first), except those marked <see cref="AvroIgnoreAttribute"/>.
+/// The fields are the public instance properties with a getter and a setter (or <c>init</c>, or a parameter of the primary
+/// constructor), and the public instance fields, in declaration order (inherited ones first), except those marked
+/// <see cref="AvroIgnoreAttribute"/>. A type with <c>init</c>-only members or a primary constructor can't be filled again,
+/// so it has no <see cref="IAvroReadable"/>.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class AvroSerializableAttribute : Attribute
