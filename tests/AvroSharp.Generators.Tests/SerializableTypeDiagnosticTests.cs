@@ -11,7 +11,10 @@ public class SerializableTypeDiagnosticTests
     [Test]
     [Arguments("[AvroSerializable] public class T { public int A { get; set; } }", "AVROGEN101")]
     [Arguments("[AvroSerializable] public abstract partial class T { public int A { get; set; } }", "AVROGEN101")]
-    [Arguments("[AvroSerializable] public partial class T { public short A { get; set; } }", "AVROGEN102")]
+    [Arguments("[AvroSerializable] public partial class T { public ulong A { get; set; } }", "AVROGEN102")]
+    [Arguments("[AvroSerializable] public partial class T { public char A { get; set; } }", "AVROGEN102")]
+    [Arguments("[AvroSerializable] public partial class T { public List<byte> A { get; set; } = new(); }", "AVROGEN102")]
+    [Arguments("[AvroSerializable] public partial class T { [AvroDefault(\"256\")] public byte A { get; set; } }", "AVROGEN106")]
     [Arguments("[AvroSerializable] public partial class T { public Dictionary<int, string> A { get; set; } = new(); }", "AVROGEN102")]
     [Arguments("[AvroSerializable] public partial class T { public TimeSpan A { get; set; } }", "AVROGEN102")]
     [Arguments("[AvroSerializable] public partial class T { public decimal A { get; set; } }", "AVROGEN103")]
@@ -46,7 +49,7 @@ public class SerializableTypeDiagnosticTests
     [Arguments("[AvroSerializable] public partial class T { [AvroLogicalType(\"date\")] public long A { get; set; } }", "AVROGEN112")]
     [Arguments("[AvroSerializable] public partial class T { public U A { get; set; } = new(); } [AvroSerializable(Name = \"T\")] public partial class U { public int X { get; set; } }", "AVROGEN113")]
     [Arguments("[AvroSerializable] public partial class T { public DateTime A { get; set; } }", "AVROGEN114")]
-    [Arguments("public enum E { A = 1, B = 2 } [AvroSerializable] public partial class T { public E A { get; set; } }", "AVROGEN116")]
+    [Arguments("[Flags] public enum E { A = 1, B = 2, C = 4 } [AvroSerializable] public partial class T { public E A { get; set; } }", "AVROGEN116")]
     [Arguments("[AvroSerializable] public partial class T { public int Schema { get; set; } }", "AVROGEN117")]
     public async Task AProblem_IsReported_WithItsId(string code, string id)
     {

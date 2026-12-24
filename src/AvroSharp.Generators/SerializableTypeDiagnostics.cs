@@ -62,7 +62,7 @@ internal static class SerializableTypeDiagnostics
     private static readonly DiagnosticDescriptor s_dateTimeWithoutLogicalType = new("AVROGEN114", "DateTime member without a logical type", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
 
-    private static readonly DiagnosticDescriptor s_enumValues = new("AVROGEN116", "Enum values are not 0, 1, 2 and so on", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+    private static readonly DiagnosticDescriptor s_enumValues = new("AVROGEN116", "[Flags] enum values are not 0, 1, 2 and so on", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor s_invalidConverter = new("AVROGEN119", "Converter does not fit the member", "{0}", Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 

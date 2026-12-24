@@ -218,7 +218,7 @@ public static class CSharpCodeGenerator
             names.SetDeclaredType(declared.AvroFullName, declared.Namespace, declared.Name);
         }
 
-        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: memberTypes?.Unions, declaredCollections: memberTypes?.Collections, declaredEntries: memberTypes?.Entries));
+        return (names, new TypeMapper(names, options, declaredTypes: true, declaredUnions: memberTypes?.Unions, declaredCollections: memberTypes?.Collections, declaredEntries: memberTypes?.Entries, declaredEnums: enums));
     }
 
     // The members the generator adds to each kind of type besides the fields' properties: a type may not have one

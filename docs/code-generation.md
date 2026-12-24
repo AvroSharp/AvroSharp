@@ -404,7 +404,8 @@ public partial record Order([property: AvroName("id")] long OrderId, IReadOnlyLi
 |---|---|
 | `bool`, `int`, `long`, `float`, `double`, `string`, `byte[]` | `boolean`, `int`, `long`, `float`, `double`, `string`, `bytes` |
 | `T?`, or a reference type annotated `?` | `["null", T]`, with a default of `null` |
-| a C# enum, with values 0, 1, 2 and so on | `enum`. `[AvroEnumDefault]` on a member sets the enum's default. |
+| `sbyte`, `byte`, `short`, `ushort`; `uint` | `int`; `long`. See [narrow integers and enum values](#narrow-integers-and-enum-values). |
+| a C# enum | `enum`, by the members' names. `[AvroEnumDefault]` on a member sets the enum's default. |
 | an `[AvroSerializable]` class | `record` |
 | `List<T>`, `T[]`, `IReadOnlyList<T>` | `array`. The interface holds a `List<T>` after reading. |
 | `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>` | `map` |
@@ -450,6 +451,14 @@ public abstract class Payment { public int Cents { get; set; } }
 - **`[AvroUnion]` on a member of a base type** lists that member's own branches, instead of the base's list.
 - **A value of a type that isn't listed** is an error when writing, as it is for an `object` union.
 - **A type listed after one it derives from** is an error (AVROGEN110). The value would be written as the earlier type, so list the more derived type first.
+
+### Narrow integers and enum values
+
+- **Narrow integers:** Avro has only `int` and `long`, so a `short` is written as an `int`. Reading a number outside the member's range throws an `AvroDataException`. An `[AvroDefault]` outside it is an error (AVROGEN106).
+- **In the schema,** `"avrosharp.type": "short"` next to the `int` says which C# type the member has. It isn't part of the canonical form or the fingerprint, and other Avro libraries ignore it.
+- **No mapping:** `ulong` and `char` have none (AVROGEN102). Neither has a list or array interface of `byte`, which would be a number for each byte: use `byte[]` for Avro's `bytes`.
+- **Enums** are written by name, so their members can have any values, such as HTTP status codes. Of two members with the same value, the first is written. A value without a member throws when writing.
+- **`[Flags]` enums** whose values aren't 0, 1, 2 and so on are an error (AVROGEN116): a combination of flags has no symbol. Use a number member.
 
 ### Dictionaries with other keys: `[AvroEntries]`
 
@@ -529,7 +538,7 @@ The `[AvroSerializable]` generator reports these at the code. On an error, the t
 | AVROGEN112 | Error | An Avro attribute doesn't apply to the member it's on, so the schema would not be the one it asks for. |
 | AVROGEN113 | Error | Two C# types define the same Avro name. |
 | AVROGEN114 | Error | A `DateTime` member has no logical type. |
-| AVROGEN116 | Error | An enum's values are not 0, 1, 2 and so on, in declaration order. |
+| AVROGEN116 | Error | A `[Flags]` enum's values are not 0, 1, 2 and so on, in declaration order. |
 | AVROGEN117 | Error | A member has the name of one the generator adds, such as `Schema` or `Write`. |
 | AVROGEN118 | Error | Code generation failed; the message says why. |
 | AVROGEN119 | Error | A member's converter (`[AvroConverter]`, or `[assembly: AvroLogicalTypeConverter]` for its type) doesn't fit: it isn't a struct, doesn't implement `IAvroConverter<,>` once, converts another type, or converts from a type that isn't an Avro primitive, `byte[]` or a built-in logical type. |

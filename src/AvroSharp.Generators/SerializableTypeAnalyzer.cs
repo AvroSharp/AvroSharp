@@ -164,6 +164,7 @@ internal sealed class SerializableTypeAnalyzer
             TargetHasDateOnly = _compilation.GetTypeByMetadataName("System.DateOnly") is not null,
             ByteArrayFixed = _byteArrayFixed,
             Converters = _converters.Count == 0 ? null : [.. _converters.Values],
+            NarrowIntegers = true,
         };
 
         if (!CheckMemberTypes(declared, options, memberTypes))
@@ -193,6 +194,7 @@ internal sealed class SerializableTypeAnalyzer
             TargetHasDateOnly = options.TargetHasDateOnly,
             ByteArrayFixed = options.ByteArrayFixed,
             Converters = options.Converters,
+            NarrowIntegers = options.NarrowIntegers,
         };
 
         var ok = true;
@@ -643,6 +645,14 @@ internal sealed class SerializableTypeAnalyzer
             using var document = JsonDocument.Parse(json);
             Json.WritePropertyName("default");
             document.RootElement.WriteTo(Json);
+
+            // The schema's int would take it, and reading the member would then fail.
+            var type = MemberType(member) is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : MemberType(member);
+            if (ConverterFor(type, member) is null && NarrowInteger(type) is { } narrow && document.RootElement.ValueKind == JsonValueKind.Number
+                && document.RootElement.TryGetInt64(out var number) && (number < narrow.Min || number > narrow.Max))
+            {
+                Report(SerializableTypeDiagnostics.InvalidDefault, $"The [AvroDefault] of {member.Name} is {json}, which is outside the range of {narrow.Name}.", member);
+            }
         }
         catch (JsonException ex)
         {
@@ -825,26 +835,8 @@ internal sealed class SerializableTypeAnalyzer
             return;
         }
 
-        var primitive = type.SpecialType switch
+        if (WritePrimitive(type, member, attributes))
         {
-            SpecialType.System_Boolean => "boolean",
-            SpecialType.System_Int32 => "int",
-            SpecialType.System_Int64 => "long",
-            SpecialType.System_Single => "float",
-            SpecialType.System_Double => "double",
-            SpecialType.System_String => "string",
-            _ => null,
-        };
-        if (primitive is not null)
-        {
-            if (attributes?.LogicalType is { } logicalType && primitive is "int" or "long" or "string")
-            {
-                attributes.LogicalTypeUsed = true;
-                WriteRawLogical(member, primitive, Constructor<string>(logicalType));
-                return;
-            }
-
-            Json.WriteStringValue(primitive);
             return;
         }
 
@@ -866,10 +858,58 @@ internal sealed class SerializableTypeAnalyzer
 
         Report(
             SerializableTypeDiagnostics.UnsupportedType,
-            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, int, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, dictionaries with other keys (with [AvroEntries]), their nullable forms, and object with [AvroUnion].",
+            $"{member.Name} is a {type.ToDisplayString()}, which has no Avro mapping. Supported: bool, sbyte, byte, short, ushort, int, uint, long, float, double, string, byte[], decimal, Guid, DateOnly, TimeOnly, DateTimeOffset, DateTime (with [AvroLogicalType]), enums, [AvroSerializable] classes, List<T>, T[], IReadOnlyList<T>, Dictionary<string, T>, IReadOnlyDictionary<string, T>, dictionaries with other keys (with [AvroEntries]), their nullable forms, and object with [AvroUnion].",
             member);
         Json.WriteStringValue("null");
     }
+
+    private bool WritePrimitive(ITypeSymbol type, ISymbol member, MemberAttributes? attributes)
+    {
+        var primitive = type.SpecialType switch
+        {
+            SpecialType.System_Boolean => "boolean",
+            SpecialType.System_Int32 => "int",
+            SpecialType.System_Int64 => "long",
+            SpecialType.System_Single => "float",
+            SpecialType.System_Double => "double",
+            SpecialType.System_String => "string",
+            _ => null,
+        };
+        if (primitive is not null)
+        {
+            if (attributes?.LogicalType is { } logicalType && primitive is "int" or "long" or "string")
+            {
+                attributes.LogicalTypeUsed = true;
+                WriteRawLogical(member, primitive, Constructor<string>(logicalType));
+                return true;
+            }
+
+            Json.WriteStringValue(primitive);
+            return true;
+        }
+
+        if (NarrowInteger(type) is not { } narrow)
+        {
+            return false;
+        }
+
+        Json.WriteStartObject();
+        Json.WriteString("type", narrow.Avro);
+        Json.WriteString(LogicalTypes.TypeProperty, narrow.Name);
+        Json.WriteEndObject();
+        return true;
+    }
+
+    // An integer type narrower than the Avro type that holds all of its values.
+    private static (string Avro, string Name, long Min, long Max)? NarrowInteger(ITypeSymbol type) => type.SpecialType switch
+    {
+        SpecialType.System_SByte => ("int", "sbyte", sbyte.MinValue, sbyte.MaxValue),
+        SpecialType.System_Byte => ("int", "byte", byte.MinValue, byte.MaxValue),
+        SpecialType.System_Int16 => ("int", "short", short.MinValue, short.MaxValue),
+        SpecialType.System_UInt16 => ("int", "ushort", ushort.MinValue, ushort.MaxValue),
+        SpecialType.System_UInt32 => ("long", "uint", uint.MinValue, uint.MaxValue),
+        _ => null,
+    };
 
     // The member's [AvroConverter], when it converts this type; otherwise an [assembly: AvroLogicalTypeConverter] for it.
     private TypeConverter? ConverterFor(ITypeSymbol type, ISymbol member)
@@ -1062,6 +1102,11 @@ internal sealed class SerializableTypeAnalyzer
         if (Collection(type) is not { } collection)
         {
             return false;
+        }
+
+        if (!collection.IsMap && collection.Element.SpecialType == SpecialType.System_Byte)
+        {
+            Report(SerializableTypeDiagnostics.UnsupportedType, $"{member.Name} has a {type.ToDisplayString()}, which would be an array of int, a number for each byte: use byte[] for Avro's bytes.", member);
         }
 
         if (collection.IsMap && type is INamedTypeSymbol { TypeArguments: [{ SpecialType: not SpecialType.System_String } key, _] })
@@ -1386,8 +1431,8 @@ internal sealed class SerializableTypeAnalyzer
         }
 
         CheckName(name, ns, type);
-        _enums.Add(new DeclaredEnum(fullName, ns, ContainingTypes(type) + type.Name));
         var symbols = type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToList();
+        _enums.Add(new DeclaredEnum(fullName, ns, ContainingTypes(type) + type.Name, MembersByName(type, symbols)));
         string? fallback = null;
         Json.WriteStartObject();
         Json.WriteString("type", "enum");
@@ -1399,11 +1444,6 @@ internal sealed class SerializableTypeAnalyzer
         for (var i = 0; i < symbols.Count; i++)
         {
             var symbol = Constructor<string>(Attribute(symbols[i], NameAttribute)) ?? symbols[i].Name;
-            if (Convert.ToInt64(symbols[i].ConstantValue, CultureInfo.InvariantCulture) != i)
-            {
-                Report(SerializableTypeDiagnostics.EnumValues, $"{type.Name}.{symbols[i].Name} is {symbols[i].ConstantValue}; Avro enums are written by position, so the values must be 0, 1, 2 and so on, in declaration order.", symbols[i]);
-            }
-
             if (!AvroNames.IsValidName(symbol.AsSpan()))
             {
                 Report(SerializableTypeDiagnostics.InvalidName, $"'{symbol}' is not a valid Avro enum symbol; rename it with [AvroName].", symbols[i]);
@@ -1424,6 +1464,30 @@ internal sealed class SerializableTypeAnalyzer
         }
 
         Json.WriteEndObject();
+    }
+
+    // The members of an enum whose values aren't 0, 1, 2 and so on, which is written by name; null when they are, and the
+    // numbers are the positions. A long or ulong may hold a number whose low half is a position, so it goes by name too.
+    private List<DeclaredEnumMember>? MembersByName(INamedTypeSymbol type, List<IFieldSymbol> symbols)
+    {
+        if (symbols.Count == 0)
+        {
+            return null;
+        }
+
+        var values = symbols.ConvertAll(s => Convert.ToDecimal(s.ConstantValue, CultureInfo.InvariantCulture));
+        var misplaced = Enumerable.Range(0, values.Count).Where(i => values[i] != i).DefaultIfEmpty(-1).First();
+        if (misplaced < 0 && type.EnumUnderlyingType?.SpecialType is not (SpecialType.System_Int64 or SpecialType.System_UInt64))
+        {
+            return null;
+        }
+
+        if (misplaced >= 0 && type.GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.FlagsAttribute", StringComparison.Ordinal)))
+        {
+            Report(SerializableTypeDiagnostics.EnumValues, $"{type.Name} is a [Flags] enum: an Avro enum holds one symbol, and a combination of flags has none. Use a member of a number type instead.", symbols[misplaced]);
+        }
+
+        return [.. symbols.Select((s, i) => new DeclaredEnumMember(CSharpNames.Identifier(s.Name), values.IndexOf(values[i]) != i))];
     }
 
     // --- Helpers ---

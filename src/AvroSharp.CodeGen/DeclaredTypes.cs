@@ -58,4 +58,13 @@ internal sealed record DeclaredMember(string Name, string Type, string? Paramete
 /// <param name="AvroFullName">The Avro enum's full name.</param>
 /// <param name="Namespace">The C# namespace, or <see langword="null"/>.</param>
 /// <param name="Name">The C# enum's name.</param>
-internal sealed record DeclaredEnum(string AvroFullName, string? Namespace, string Name);
+/// <param name="Members">
+/// Its members in the order of the symbols, when a member's value isn't its symbol's position (#305); otherwise
+/// <see langword="null"/>, and values are written and read as their numbers.
+/// </param>
+internal sealed record DeclaredEnum(string AvroFullName, string? Namespace, string Name, IReadOnlyList<DeclaredEnumMember>? Members = null);
+
+/// <summary>A member of a <see cref="DeclaredEnum"/>.</summary>
+/// <param name="Name">The member, as an identifier.</param>
+/// <param name="IsDuplicate">Whether an earlier member has its value, which is then written as that member's symbol.</param>
+internal sealed record DeclaredEnumMember(string Name, bool IsDuplicate);

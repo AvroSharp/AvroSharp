@@ -42,7 +42,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
     {
         if (schema is EnumSchema enumSchema)
         {
-            w.Line($"{target} = ({names.TypeName(enumSchema)})plan.MapEnum(step, reader.ReadEnum());");
+            ReadEnum(w, enumSchema, "plan.MapEnum(step, reader.ReadEnum())", target);
             return;
         }
 
@@ -99,6 +99,9 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
             case RecordSchema record:
                 w.Line($"{names.SerializerHost(record)}.WriteCore(ref writer, {NotNull(expression, field, notNull)}, depth + 1);");
                 break;
+            case EnumSchema enumSchema when types.EnumMembers(enumSchema) is { } members:
+                WriteEnumByName(w, enumSchema, members, expression, field);
+                break;
             case EnumSchema enumSchema:
                 // C# enums hold any number; only the symbols' ordinals are valid Avro.
                 w.Line($"writer.WriteEnum({Support}.CheckEnumOrdinal((int){expression}, {Int(enumSchema.Symbols.Count)}, {CSharpNames.Literal(field)}));");
@@ -142,7 +145,7 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
                 w.Line($"{target} = {names.SerializerHost(record)}.ReadCore(ref reader, {(reuse ? target : "null")}, depth + 1);");
                 break;
             case EnumSchema enumSchema:
-                w.Line($"{target} = ({names.TypeName(enumSchema)}){Support}.ReadEnumOrdinal(ref reader, {Int(enumSchema.Symbols.Count)}, {CSharpNames.Literal(enumSchema.FullName)});");
+                ReadEnum(w, enumSchema, $"{Support}.ReadEnumOrdinal(ref reader, {Int(enumSchema.Symbols.Count)}, {CSharpNames.Literal(enumSchema.FullName)})", target);
                 break;
             case FixedSchema fixedSchema:
                 w.Line($"{target} = new {names.TypeName(fixedSchema)}({Support}.ReadFixedBytes(ref reader, {Int(fixedSchema.Size)}));");
@@ -160,6 +163,55 @@ internal sealed class SerializerEmitter(CSharpNames names, TypeMapper types)
                 w.Line($"{target} = {ReadPrimitive(schema.Type)};");
                 break;
         }
+    }
+
+    // An enum whose values aren't the symbols' positions (#305): a switch between its members and the positions.
+    private void WriteEnumByName(CodeWriter w, EnumSchema schema, IReadOnlyList<DeclaredEnumMember> members, string expression, string field)
+    {
+        var type = names.TypeName(schema);
+        w.Open($"switch ({expression})");
+        for (var i = 0; i < members.Count; i++)
+        {
+            if (members[i].IsDuplicate)
+            {
+                continue;
+            }
+
+            w.Line($"case {type}.{members[i].Name}:");
+            w.Indent();
+            w.Line($"writer.WriteEnum({Int(i)});");
+            w.Line("break;");
+            w.Outdent();
+        }
+
+        w.Line("default:");
+        w.Indent();
+        w.Line($"throw {Support}.EnumWithoutSymbol({expression}, {CSharpNames.Literal(field)});");
+        w.Outdent();
+        w.Close();
+    }
+
+    // The position is one of the symbols', so the last one is the default case, which assigns the target on every path.
+    private void ReadEnum(CodeWriter w, EnumSchema schema, string position, string target)
+    {
+        var type = names.TypeName(schema);
+        if (types.EnumMembers(schema) is not { } members)
+        {
+            w.Line($"{target} = ({type}){position};");
+            return;
+        }
+
+        w.Open($"switch ({position})");
+        for (var i = 0; i < members.Count; i++)
+        {
+            w.Line(i == members.Count - 1 ? "default:" : $"case {Int(i)}:");
+            w.Indent();
+            w.Line($"{target} = {type}.{members[i].Name};");
+            w.Line("break;");
+            w.Outdent();
+        }
+
+        w.Close();
     }
 
     private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
