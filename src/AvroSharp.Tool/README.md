@@ -84,6 +84,8 @@ It prints the verdict and every issue, each with its path into the data. The che
 
 ```shell
 avrosharp file tojson events.avro                                    # one JSON value per line, as avro-tools prints them
+avrosharp file tojson events.avro --fields id,customer.name --filter "total >= 100"
+avrosharp file tocsv events.avro -o events.csv                       # and fromcsv, back
 avrosharp file fromjson events.json --schema event.avsc -o events.avro
 avrosharp file concat 2026-11-*.avro -o november.avro                # block by block, without decoding
 avrosharp file recodec events.avro --codec zstandard -o events.zst.avro
@@ -91,7 +93,7 @@ avrosharp file random --schema event.avsc --count 1000 --seed 1 -o sample.avro
 avrosharp file repair damaged.avro -o repaired.avro
 ```
 
-Also `totext` and `fromtext` (lines to and from a file of `"bytes"`), `getschema`, `getmeta`, `count` and `cat` (with `--offset`, `--limit` and `--samplerate`). Every codec of the specification is read and written; `-` is standard input, and `-o -` standard output.
+Also `totext` and `fromtext` (lines to and from a file of `"bytes"`), `getschema`, `getmeta`, `count` and `cat` (with `--offset`, `--limit` and `--samplerate`). `--fields` and `--filter` work on `tojson`, `tocsv` and `cat`, and `--filter` on `count`; [docs/cli.md](https://github.com/AvroSharp/AvroSharp/blob/main/docs/cli.md#fields-and-filters) describes them. Every codec of the specification is read and written; `-` is standard input, and `-o -` standard output.
 
 ## datum: values without a container
 

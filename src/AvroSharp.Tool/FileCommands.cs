@@ -17,6 +17,8 @@ internal static class FileCommands
         var command = new Command("file", "Read, write, convert and repair Avro object container files (.avro), as Apache Avro Java's avro-tools does.");
         command.Subcommands.Add(ToJson(actions));
         command.Subcommands.Add(FromJson(actions));
+        command.Subcommands.Add(ToCsv(actions));
+        command.Subcommands.Add(FromCsv(actions));
         command.Subcommands.Add(ToText(actions));
         command.Subcommands.Add(FromText(actions));
         command.Subcommands.Add(GetSchema(actions));
@@ -39,7 +41,11 @@ internal static class FileCommands
         command.Arguments.Add(file);
         command.Options.Add(pretty);
         command.Options.Add(readerSchema);
-        command.SetAction(result => actions.ToJson(result.GetValue(file)!, result.GetValue(pretty), result.GetValue(readerSchema)));
+        var fields = FieldsOption();
+        var filter = FilterOption();
+        command.Options.Add(fields);
+        command.Options.Add(filter);
+        command.SetAction(result => actions.ToJson(result.GetValue(file)!, result.GetValue(pretty), result.GetValue(readerSchema), result.GetValue(fields), result.GetValue(filter)));
         return command;
     }
 
@@ -56,6 +62,45 @@ internal static class FileCommands
         command.Options.Add(output);
         codec.AddTo(command);
         command.SetAction(result => actions.FromJson(result.GetValue(json)!, result.GetValue(schema)!, result.GetValue(output)!, codec.Get(result)!));
+        return command;
+    }
+
+    private static Command ToCsv(FileActions actions)
+    {
+        var file = FileArgument();
+        var fields = FieldsOption();
+        var filter = FilterOption();
+        var noHeader = new Option<bool>("--no-header") { Description = "Leave out the first line, which names the columns." };
+        var output = new Option<string>("--output", "-o")
+        {
+            Description = "The CSV file to write, as UTF-8, or - for standard output (the default).",
+            DefaultValueFactory = _ => FileActions.Standard,
+        };
+        var command = new Command("tocsv", "Write a file's records as CSV: a column for each field, or for each of --fields. Null is an empty cell and an empty string is \"\"; dates and times are in ISO 8601; arrays, maps, records and unions of several types are Avro JSON in the cell.");
+        command.Arguments.Add(file);
+        command.Options.Add(fields);
+        command.Options.Add(filter);
+        command.Options.Add(noHeader);
+        command.Options.Add(output);
+        command.SetAction(result => actions.ToCsv(result.GetValue(file)!, result.GetValue(fields), result.GetValue(filter), !result.GetValue(noHeader), result.GetValue(output)!));
+        return command;
+    }
+
+    private static Command FromCsv(FileActions actions)
+    {
+        var csv = new Argument<string>("csv") { Description = "A CSV file in UTF-8, or - for standard input." };
+        csv.Validators.Add(result => InputFiles.RejectOptionLikeInputs(result, allowStandardInput: true));
+        var schema = SchemaOption();
+        var noHeader = new Option<bool>("--no-header") { Description = "The file has no line of column names: its columns are the schema's fields, in order." };
+        var output = OutputOption();
+        var codec = new CodecOptions("null");
+        var command = new Command("fromcsv", "Write the rows of a CSV file, as tocsv writes them, to a container file. The header line names the fields, in any order; fields without a column get their defaults.");
+        command.Arguments.Add(csv);
+        command.Options.Add(schema);
+        command.Options.Add(noHeader);
+        command.Options.Add(output);
+        codec.AddTo(command);
+        command.SetAction(result => actions.FromCsv(result.GetValue(csv)!, result.GetValue(schema)!, !result.GetValue(noHeader), result.GetValue(output)!, codec.Get(result)!));
         return command;
     }
 
@@ -111,9 +156,11 @@ internal static class FileCommands
     private static Command Count(FileActions actions)
     {
         var files = FilesArgument("Container files, or - for standard input. With one file the count is printed alone; with several, as 'path: count' lines.");
-        var command = new Command("count", "Print the number of objects in files, from their blocks' counts, without decoding the objects.");
+        var command = new Command("count", "Print the number of objects in files, from their blocks' counts, without decoding the objects; with --filter, the number that match.");
+        var filter = FilterOption();
         command.Arguments.Add(files);
-        command.SetAction(result => actions.Count(result.GetValue(files)!));
+        command.Options.Add(filter);
+        command.SetAction(result => actions.Count(result.GetValue(files)!, result.GetValue(filter)));
         return command;
     }
 
@@ -138,14 +185,18 @@ internal static class FileCommands
         });
         var output = OutputOption();
         var codec = new CodecOptions(defaultCodec: null);
-        var command = new Command("cat", "Write files' objects to one file, as avro-tools cat does. Without --offset, --limit, --samplerate and --codec, blocks are copied without decoding the objects.");
+        var command = new Command("cat", "Write files' objects to one file, as avro-tools cat does. Without options other than --output, blocks are copied without decoding the objects.");
         command.Arguments.Add(files);
         command.Options.Add(offset);
         command.Options.Add(limit);
         command.Options.Add(sampleRate);
+        var fields = FieldsOption();
+        var filter = FilterOption();
+        command.Options.Add(fields);
+        command.Options.Add(filter);
         command.Options.Add(output);
         codec.AddTo(command);
-        command.SetAction(result => actions.Cat(result.GetValue(files)!, result.GetValue(offset), result.GetValue(limit), result.GetValue(sampleRate), result.GetValue(output)!, codec.Get(result)));
+        command.SetAction(result => actions.Cat(result.GetValue(files)!, result.GetValue(offset), result.GetValue(limit), result.GetValue(sampleRate), result.GetValue(fields), result.GetValue(filter), result.GetValue(output)!, codec.Get(result)));
         return command;
     }
 
@@ -222,6 +273,16 @@ internal static class FileCommands
         });
         return files;
     }
+
+    private static Option<string?> FieldsOption() => new("--fields")
+    {
+        Description = "Only these fields, separated by commas, in this order: id,customer.name. A path goes into nested records. The other fields are skipped, not decoded.",
+    };
+
+    private static Option<string?> FilterOption() => new("--filter")
+    {
+        Description = "Only the objects for which this holds: comparisons of fields with ==, !=, <, <=, >, >=, contains and startswith, joined with and, or, not and parentheses, such as \"age >= 18 and customer.name != null\".",
+    };
 
     private static Option<string> SchemaOption() => new("--schema", "-s") { Description = "The schema file (.avsc).", Required = true };
 

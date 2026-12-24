@@ -25,15 +25,17 @@ internal sealed partial class FileActions(ToolConsole console)
     // Files may use every codec of the specification.
     private static readonly AvroFileReaderOptions s_readerOptions = new() { Codecs = AvroCodecs.All, LeaveOpen = true };
 
-    public int ToJson(string file, bool pretty, string? readerSchemaPath) => Run(() =>
+    public int ToJson(string file, bool pretty, string? readerSchemaPath, string? fields, string? filter) => Run(() =>
     {
         var readerSchema = readerSchemaPath is null ? null : ReadSchema(readerSchemaPath);
+        var paths = fields is null ? null : FieldSelection.ParsePaths(fields);
         using var input = OpenInput(file);
-        using var reader = AvroFileReader.OpenGeneric(input, readerSchema, s_readerOptions);
-        var json = GenericDatumJsonWriter.Create(readerSchema ?? reader.WriterSchema);
-        foreach (var value in reader.ReadAll())
+        using var reader = ValueQuery.Open(input, s_readerOptions, schema => new ValueQuery(readerSchema ?? schema, paths, filter), out var query);
+        var json = GenericDatumJsonWriter.Create(query.Write);
+        using var lines = new LineBuffer(console.Output);
+        foreach (var value in reader.ReadAll().Where(query.Test))
         {
-            console.Output.WriteLine(json.WriteToString(value, pretty));
+            lines.WriteLine(json.WriteToString(query.Select(value), pretty));
         }
     });
 
@@ -139,22 +141,36 @@ internal sealed partial class FileActions(ToolConsole console)
         }
     });
 
-    public int Count(string[] files) => Run(() =>
+    public int Count(string[] files, string? filter) => Run(() =>
     {
         foreach (var file in files)
         {
             using var input = OpenInput(file);
-            using var reader = AvroFileReader.OpenGeneric(input, options: s_readerOptions);
-            var count = 0L;
-            while (reader.TryReadBlock(out var block))
-            {
-                count += block.Count;
-            }
+            var count = filter is null ? CountBlocks(input) : CountMatches(input, filter);
 
             var text = count.ToString(CultureInfo.InvariantCulture);
             console.Output.WriteLine(files.Length == 1 ? text : $"{file}: {text}");
         }
     });
+
+    private static long CountBlocks(Stream input)
+    {
+        using var reader = AvroFileReader.OpenGeneric(input, options: s_readerOptions);
+        var count = 0L;
+        while (reader.TryReadBlock(out var block))
+        {
+            count += block.Count;
+        }
+
+        return count;
+    }
+
+    // Only the fields that the filter compares are decoded.
+    private static long CountMatches(Stream input, string filter)
+    {
+        using var reader = ValueQuery.Open(input, s_readerOptions, schema => new ValueQuery(schema, [], filter), out var query);
+        return reader.ReadAll().LongCount(query.Test);
+    }
 
     public int Concat(string[] files, string outputPath) => Run(() =>
     {
@@ -163,20 +179,26 @@ internal sealed partial class FileActions(ToolConsole console)
         AvroFile.Concat(output, inputs.Items, s_readerOptions);
     });
 
-    public int Cat(string[] files, long offset, long? limit, double sampleRate, string outputPath, AvroCodec? codec)
+    public int Cat(string[] files, long offset, long? limit, double sampleRate, string? fields, string? filter, string outputPath, AvroCodec? codec)
     {
-        if (offset == 0 && limit is null && sampleRate >= 1 && codec is null)
+        if (offset == 0 && limit is null && sampleRate >= 1 && codec is null && fields is null && filter is null)
         {
             return Concat(files, outputPath);
         }
 
         return Run(() =>
         {
+            var paths = fields is null ? null : FieldSelection.ParsePaths(fields);
             using var inputs = new DisposableList<Stream>(files.Select(OpenInput));
-            using var readers = new DisposableList<AvroFileReader<AvroValue>>(inputs.Items.Select(input => AvroFileReader.OpenGeneric(input, options: s_readerOptions)));
+
+            // The first file's schema decides what is read from all of them.
+            ValueQuery? shared = null;
+            using var readers = new DisposableList<AvroFileReader<AvroValue>>(inputs.Items.Select(input =>
+                ValueQuery.Open(input, s_readerOptions, schema => shared ??= new ValueQuery(schema, paths, filter), out _)));
             var first = readers.Items[0];
+            var query = shared!;
             using var output = OpenOutput(outputPath);
-            using var writer = AvroFileWriter.CreateGeneric(output, first.WriterSchema, new AvroFileWriterOptions
+            using var writer = AvroFileWriter.CreateGeneric(output, query.Write, new AvroFileWriterOptions
             {
                 Codec = codec ?? first.Codec,
                 Metadata = UserMetadata(first.Metadata),
@@ -190,8 +212,8 @@ internal sealed partial class FileActions(ToolConsole console)
             var sample = 1.0;
             for (var i = 0; i < files.Length && left > 0; i++)
             {
-                RequireSameSchema(readers.Items[i].WriterSchema, writer.Schema, files[i]);
-                foreach (var value in readers.Items[i].ReadAll())
+                RequireSameSchema(readers.Items[i].WriterSchema, first.WriterSchema, files[i]);
+                foreach (var value in readers.Items[i].ReadAll().Where(query.Test))
                 {
                     if (skip > 0)
                     {
@@ -206,7 +228,7 @@ internal sealed partial class FileActions(ToolConsole console)
                     }
 
                     sample--;
-                    writer.Write(value);
+                    writer.Write(query.Select(value));
                     if (--left == 0)
                     {
                         break;

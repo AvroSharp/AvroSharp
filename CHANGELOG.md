@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **AvroSharp.Tool:** choosing fields and values in container files, and CSV (#307).
+  - `--fields id,customer.name` on `file tojson`, `file tocsv` and `file cat` keeps only those fields; the others are skipped, not decoded.
+  - `--filter "status == 'PAID' and total >= 100"` on `tojson`, `tocsv`, `cat` and `count`: a small language of comparisons, checked against the schema before anything is read.
+  - `file tocsv` and `file fromcsv`: records as CSV and back to the same values, with dates and times in ISO 8601.
+  See [docs/cli.md](docs/cli.md#fields-and-filters).
+
+### Changed
+- **AvroSharp.Tool:** `file tojson` is far faster on large files (100 to 6 seconds for a million records, into a file on Windows): it wrote each line to the console on its own.
+
 ## [1.3.0] - 2026-12-12
 
 Features from a review against Apache Avro and avro-rs: type overrides, converters for logical types, union structs, class hierarchies, Avro protocols and IDL (the new AvroSharp.Idl package), sized array and map blocks, and the migration from Apache.Avro (the new AvroSharp.Migration package and `avrosharp migrate`). Also a System.Text.Json security update on .NET Standard.
