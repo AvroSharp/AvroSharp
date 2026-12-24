@@ -55,6 +55,14 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor s_idlWarning = new(
         "AVROGEN007", "Avro IDL warning", "{0}", Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor s_missingUnions = new(
+        "AVROGEN008",
+        "C# union types not available",
+        "AvroSharpUnionTypes is union, which needs C# 15 and System.Runtime.CompilerServices.UnionAttribute; {0}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     private static readonly string[] s_extensions = [".avsc", ".avdl", ".avpr"];
 
     private static readonly System.Text.RegularExpressions.Regex s_warningPosition = new(
@@ -82,7 +90,8 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
         var target = context.CompilationProvider.Select(static (compilation, _) =>
         (
             HasDateOnly: compilation.GetTypeByMetadataName("System.DateOnly") is not null,
-            HasApache: compilation.GetTypeByMetadataName("Avro.Specific.ISpecificRecord") is not null));
+            HasApache: compilation.GetTypeByMetadataName("Avro.Specific.ISpecificRecord") is not null,
+            HasUnion: compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.UnionAttribute") is not null));
 
         // The project's major C# version: nullable annotations need 8, static abstract members 11. netstandard2.0 and
         // .NET Framework projects default to C# 7.3. The enum's values are 7 for C# 7.0 and 701 to 703 for 7.1 to 7.3,
@@ -111,6 +120,7 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(results.Combine(hasRuntime).Combine(apacheMissing), static (output, input) => AddOutput(output, input.Left.Left, input.Left.Right, input.Right));
         ReportSettingWarnings(context, properties, files);
+        ReportMissingUnions(context, properties, files, target.Select(static (framework, _) => framework.HasUnion), language);
     }
 
     // Settings the generator doesn't recognize, the project's and the files'.
@@ -128,6 +138,35 @@ public sealed class SchemaFileGenerator : IIncrementalGenerator
             foreach (var warning in schemaFiles.SelectMany(file => file.Settings.Warnings))
             {
                 output.ReportDiagnostic(Diagnostic.Create(s_invalidSetting, Location.None, warning));
+            }
+        });
+    }
+
+    // C# unions, asked for by the project or a file, where the compiler or the framework doesn't have them.
+    private static void ReportMissingUnions(
+        IncrementalGeneratorInitializationContext context,
+        IncrementalValueProvider<ProjectSettings> properties,
+        IncrementalValueProvider<ImmutableArray<SchemaFile>> files,
+        IncrementalValueProvider<bool> hasUnion,
+        IncrementalValueProvider<int> language)
+    {
+        var missing = properties.Combine(files).Combine(hasUnion).Combine(language).Select(static (input, _) =>
+        {
+            var ((settings, schemaFiles), attribute) = input.Left;
+            if (!schemaFiles.Any(file => (file.Settings.Unions ?? settings.Unions) == CodeGenUnionType.Union && !(file.Settings.Apache ?? settings.Apache)))
+            {
+                return null;
+            }
+
+            return input.Right < 15 ? "the project's C# version is older: use struct, or set LangVersion to 15"
+                : !attribute ? "the target framework has no such attribute (.NET 11 does): use struct, or declare it in the project"
+                : null;
+        });
+        context.RegisterSourceOutput(missing, static (output, reason) =>
+        {
+            if (reason is not null)
+            {
+                output.ReportDiagnostic(Diagnostic.Create(s_missingUnions, Location.None, reason));
             }
         });
     }

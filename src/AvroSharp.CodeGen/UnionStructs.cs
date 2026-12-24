@@ -65,6 +65,11 @@ internal static class UnionStructEmitter
         w.Line();
         var branches = union.Schema.Branches.Select((branch, i) => i == union.NullIndex ? "null" : union.Cases.First(c => c.Index == i).Name);
         w.Line($"/// <summary>The union of <c>{CSharpNames.Xml(union.Field)}</c>: {CSharpNames.Xml(string.Join(", ", branches))}. A value of one branch, without boxing.</summary>");
+        if (types.LanguageUnions)
+        {
+            w.Line("[global::System.Runtime.CompilerServices.Union]");
+        }
+
         w.Line($"public readonly struct {name} : global::System.IEquatable<{name}>");
         w.Open();
         w.Line("// 0: null (or no value, when the union has no null); otherwise the branch's index + 1.");
@@ -76,6 +81,11 @@ internal static class UnionStructEmitter
         }
 
         EmitConstructors(w, union);
+        if (types.LanguageUnions)
+        {
+            EmitLanguageUnion(w, union, types);
+        }
+
         EmitState(w, union, types);
         foreach (var each in union.Cases)
         {
@@ -113,6 +123,34 @@ internal static class UnionStructEmitter
             }
 
             w.Close();
+        }
+    }
+
+    // What C# 15 looks for in a [Union] type: a constructor per case, which makes its parameter's type a case, and
+    // HasValue and TryGetValue, which patterns use instead of Value so that nothing is boxed. With a null branch the
+    // parameters are nullable: that is how the compiler knows that a switch must cover null.
+    private static void EmitLanguageUnion(CodeWriter w, UnionStruct union, TypeMapper types)
+    {
+        var nullable = union.NullIndex >= 0;
+        foreach (var each in union.Cases)
+        {
+            var from = $"From{each.Name}(value{(nullable && each.IsValueType ? ".Value" : string.Empty)})";
+            w.Line();
+            w.Line($"/// <summary>Creates a value of the {CSharpNames.Xml(each.Name)} branch{(nullable ? ", or <c>null</c>" : string.Empty)}.</summary>");
+            var type = !nullable ? each.Type : each.IsValueType ? each.Type + "?" : types.Nullable(each.Type);
+            w.Line($"public {union.Name}({type} value) => this = {(nullable ? $"value == null ? default({union.Name}) : {from}" : from)};");
+        }
+
+        w.Line();
+        w.Line($"/// <summary>Gets whether there is a value{(nullable ? " other than <c>null</c>" : string.Empty)}.</summary>");
+        w.Line("public bool HasValue => _index != 0;");
+
+        // A branch named Value has this method already, as its TryGet{Name}.
+        foreach (var each in union.Cases.Where(c => !string.Equals(c.Name, "Value", System.StringComparison.Ordinal)))
+        {
+            w.Line();
+            w.Line($"/// <summary>Gets the value of the {CSharpNames.Xml(each.Name)} branch, if it is of that branch, as pattern matching does.</summary>");
+            w.Line($"public bool TryGetValue(out {each.Type} value) => TryGet{each.Name}(out value);");
         }
     }
 
