@@ -242,7 +242,7 @@ internal sealed class FieldSelection
         private JsonArray Fields(RecordSchema record, JsonArray source, FieldSelection? selection)
         {
             var result = new JsonArray();
-            foreach (var (name, fields) in selection?.Fields ?? record.Fields.Select(field => (field.Name, (FieldSelection?)null)))
+            foreach (var (name, fields) in selection?.Fields ?? record.Fields.Select(field => (field.Name, default(FieldSelection))))
             {
                 var index = FindField(record, name);
                 var field = source[index]!.DeepClone().AsObject();
